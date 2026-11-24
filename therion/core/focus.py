@@ -37,7 +37,7 @@ _EXTEND = re.compile(
     r'^(?:(?:estica|estique|esticar|prolonga|prolongue|prolongar|aumenta|aumente|aumentar)\s+(?:o\s+)?(?:foco\s+)?(?:em\s+|por\s+|mais\s+)?|mais\s+)'
     rf'{_DUR}(?:\s+de\s+foco)?$')
 _STOP = re.compile(
-    r'^(?:(?:sai|saia|sair)\s+do|(?:para|pare|parar|cancela|cancele|cancelar|encerra|encerre|encerrar|acaba|acabe|termina|termine|desativa|desative|desativar|desliga|desligue|desligar|fecha|feche|fechar)\s+(?:com\s+)?(?:o\s+)?'
+    r'^(?:(?:sai|saia|sair)\s+do|(?:para|pare|parar|cancela|cancele|cancelar|encerra|encerre|encerrar|acaba|acabe|termina|termine|desativa|desative|desativar|desliga|desligue|desligar|fecha|feche|fechar|fecho|desligo|cancelo|encerro|paro)\s+(?:com\s+)?(?:o\s+)?'
     r'|chega\s+de|fim\s+do)\s*(?:modo\s+)?foco$')
 _LEFT = re.compile(r'^quanto\s+(?:tempo\s+)?(?:falta|resta)(?:\s+(?:do|da|pro|pra|para)\s+(?:o\s+|a\s+)?(?:fim\s+d[oa]\s+)?(?:foco|pausa))?$')
 _PAUSE = re.compile(
@@ -247,7 +247,7 @@ def _minutes(match):
 
 
 def _text(command):
-    return control(command).replace(',', '')
+    return re.sub(r'\bfogo\b', 'foco', control(command).replace(',', ''))   # 24/11: o Whisper ouve "3 minutos de fogo"
 
 
 def focus_request(command):

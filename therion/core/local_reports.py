@@ -23,7 +23,7 @@ _PC = re.compile(
     r'|como (?:esta|ta) (?:a memoria|a saude) do (?:pc|computador)|(?:saude|estado) do (?:pc|computador)' + _POLITE)
 _PROJECT = re.compile(
     r'(?:como (?:esta|ta|anda|vai)|(?:qual (?:e )?)?(?:o )?(?:status|estado|situacao) d[oe]) (?:o |a )?(projeto )?(.+?)' + _POLITE)
-_GAME = r'(?:o |a )?mod[oa]s? (?:de )?(?:jogo|julgo|game)'  # o Whisper ouve "moda de jogo", "modo de julgo"
+_GAME = r'(?:o |a )?mod[oa]s? (?:de )?(?:jogo|julgo|julho|game)'  # o Whisper ouve "moda de jogo", "modo de julgo", "modo de julho"
 # 24/11: "abre o modo de jogo" foi para o catálogo de apps. Qualquer verbo antes liga ("abre", "pode ligar", "deixa no"),
 # menos pergunta, negação, frase dupla com "e" (essa é da cleanup_then_game ou da IA) e verbo de desligar
 # que a _GAME_OFF não conheça ("encerro" nunca pode ligar).
@@ -58,6 +58,9 @@ def game_mode_request(command):
     """True liga, False desliga, None não é sobre o modo jogo."""
     # "Aham, desliga o modo de jogo": a interjeição da fala não muda o pedido.
     text = re.sub(r'^(?:aham|ah|ok|ta|beleza|mano|entao|agora|isso|e)[, ]+', '', control(command).rstrip('?!. '))
+    parts = {part for part in re.split(r'[.!?]\s*', text) if part}
+    if len(parts) == 1:   # 24/11: "Abre o modo de jogo. Abre o modo de jogo." (a mesma frase duas vezes)
+        text = parts.pop()
     if _GAME_OFF.fullmatch(text):
         return False
     return True if _GAME_ON.fullmatch(text) else None

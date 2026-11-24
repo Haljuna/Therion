@@ -131,3 +131,28 @@ def test_ia_nao_finge_mudar_o_modo_de_jogo():
 @pytest.mark.parametrize('command', ['encerro o modo de jogo', 'desligo o modo de julgo', 'cancelo o modo de jogo', 'apago o modo de jogo'])
 def test_verbo_de_desligar_nunca_liga(command):
     assert game_mode_request(command) is not True
+
+
+@pytest.mark.parametrize('command,expected', [
+    ('3 minutos de fogo', ('start', 3)), ('Cancela o fogo', ('stop',)), ('Desliga o fogo', ('stop',)),
+    ('Fecho fogo', ('stop',)), ('modo fogo', ('start', None))])
+def test_fogo_e_foco_mal_ouvido(command, expected):
+    # 17:51-17:53: o Whisper ouviu "fogo"; foi para a IA, que inventou "Apliquei o tempo" / "Fogo cancelado".
+    from therion.context.conversation_frame import app_close_request
+    assert focus_request(command) == expected and app_close_request(command) is None
+
+
+@pytest.mark.parametrize('command', ['Abre o modo de julho', 'Abre o modo de jogo. Abre o modo de jogo.'])
+def test_modo_de_jogo_mal_ouvido_ou_repetido(command):
+    assert game_mode_request(command) is True
+
+
+def test_ia_nao_finge_aplicar_o_tempo():
+    from therion.agent.claims import unsupported_claim
+    assert unsupported_claim('Executando 3 minutos de fogo. Apliquei o tempo de 3 minutos no modo de jogo.', [])
+    assert unsupported_claim('Fogo cancelado. O tempo de 3 minutos não foi aplicado.', [])
+
+
+def test_whisper_recebe_foco_e_modo_de_jogo_como_palavras_conhecidas():
+    from therion.voice.transcription import VoiceTranscriptionService as TranscriptionService
+    assert 'foco' in TranscriptionService.HOTWORDS and 'modo de jogo' in TranscriptionService.HOTWORDS
