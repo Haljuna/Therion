@@ -54,6 +54,7 @@ class SecondBrainReader:
     ) -> None:
         self.vault_root = os.path.abspath(vault_root or self.DEFAULT_VAULT_ROOT)
         self.access_guard = None
+        self.semantic = None  # SemanticIndex opcional: busca por sentido junto da busca por palavra
 
         if allowed_roots is None:
             self.allowed_roots = [
@@ -366,7 +367,50 @@ class SecondBrainReader:
 
         self._check_access()
         ranked.sort(key=lambda item: item[:3])
-        return [item[3] for item in ranked[:max_results]]
+        if self.semantic is None or quoted:
+            return [item[3] for item in ranked[:max_results]]
+        # Título, nome do arquivo ou frase exata vêm primeiro; depois o que a busca
+        # por sentido achou; por último as palavras soltas (categorias 3 e 4).
+        strong = [item[3] for item in ranked if item[0][0] <= 2]
+        weak = [item[3] for item in ranked if item[0][0] > 2]
+        walked = [os.path.realpath(root) for root in roots
+                  if any(self._is_subpath(os.path.realpath(root), allowed) for allowed in self.allowed_roots)]
+        merged, taken = list(strong), {result.path.casefold() for result in strong}
+        for result in self._semantic_results(term.strip(), walked, technical_roots, snippet_length, constrained, cancel_check):
+            if result.path.casefold() not in taken:
+                merged.append(result); taken.add(result.path.casefold())
+        merged += [result for result in weak if result.path.casefold() not in taken]
+        return merged[:max_results]
+
+    def _semantic_results(self, term, walked_roots, technical_roots, snippet_length, constrained, cancel_check):
+        """Resultados da busca por sentido, só dentro das raízes já liberadas para esta busca."""
+        try:
+            hits = self.semantic.query(term, limit=10)
+        except Exception:
+            return []   # Ollama fora do ar ou índice ainda vazio: fica só a busca por palavra
+        out = []
+        for relative_path, _score, chunk in hits:
+            self._check_access()
+            if cancel_check: cancel_check()
+            checked_path = os.path.realpath(os.path.join(self.vault_root, relative_path))
+            if (not checked_path.lower().endswith('.md')
+                    or not any(self._is_subpath(checked_path, root) for root in walked_roots)
+                    or any(self._is_subpath(checked_path, tech) for tech in technical_roots)):
+                continue
+            try:
+                info = os.stat(checked_path)
+                if constrained and (info.st_nlink != 1 or info.st_size > 20_000_000):
+                    continue
+                with open(checked_path, 'r', encoding='utf-8') as f:
+                    content = f.read()
+            except Exception:
+                continue
+            body = chunk.split('\n', 1)[-1].strip()
+            snippet = body[:snippet_length] + ('...' if len(body) > snippet_length else '')
+            out.append(SearchResult(os.path.relpath(checked_path, self.vault_root).replace('\\', '/'), snippet,
+                                    hashlib.sha256(content.encode('utf-8')).hexdigest(), body[:700],
+                                    formation_context(content)))
+        return out
 
     @staticmethod
     def _note_title(content: str) -> str:

@@ -425,6 +425,10 @@ class MainWindow(QMainWindow):
         self._orchestrator = Orchestrator(**orch_kwargs)
         self._orchestrator._agent_ui_confirmations=True
         self._orchestrator.desktop_timers = True   # lembretes e foco só existem com a janela
+        self._semantic_stop = threading.Event()
+        # No jogo, tira da placa todos os modelos do Ollama (Therion e Obsidian); vem junto da busca por sentido.
+        self._game_free = (self._config.get('semantic_search') or {}).get('enabled') is True
+        self._start_semantic_search()
         self._v4_worker = None
         self._autonomy_panel = None
         self._autonomy_runtime = autonomy_runtime
@@ -609,6 +613,39 @@ class MainWindow(QMainWindow):
         except Exception as e:
             print(f"[Therion] Aviso: erro inesperado ao inicializar calendário: {e}")
             return None
+
+    def _start_semantic_search(self):
+        """Busca por sentido no cofre, só com semantic_search.enabled = true na configuração.
+
+        Índice em LOCALAPPDATA/Therion/semantic.sqlite, atualizado a cada 10 min
+        só com as notas que mudaram. No modo de jogo fica pausado (semantic_index.pause).
+        """
+        options = self._config.get('semantic_search') or {}
+        if options.get('enabled') is not True:
+            return
+        from urllib.parse import urlsplit
+        from therion.context.semantic_index import SemanticIndex
+        endpoint = (self._config.get('ai') or {}).get('endpoint') or 'http://127.0.0.1:11435/api/chat'
+        parts = urlsplit(endpoint)
+        root = os.path.join(os.environ.get('LOCALAPPDATA', str(Path.home()/'AppData'/'Local')), 'Therion')
+        try:
+            index = SemanticIndex(self._orchestrator.second_brain.vault_root, os.path.join(root, 'semantic.sqlite'),
+                                  base_url=f'{parts.scheme}://{parts.netloc}')
+        except Exception:
+            return   # sem o índice fica a busca por palavra de sempre
+        self._orchestrator.second_brain.semantic = index
+        stop = self._semantic_stop
+        def cancel():
+            if stop.is_set():
+                raise InterruptedError('Therion fechando')
+        def loop():
+            while not stop.is_set():
+                try:
+                    index.refresh(cancel_check=cancel)
+                except Exception:
+                    pass   # Ollama fora do ar: tenta de novo na próxima volta
+                stop.wait(600)
+        threading.Thread(target=loop, name='therion-semantic-index', daemon=True).start()
 
     def _build_ai_core(self) -> Optional[AICore]:
         """Instancia AICore com OllamaProvider se ai.enabled=true; None caso contrário."""
@@ -1065,6 +1102,8 @@ class MainWindow(QMainWindow):
         # Dois ciclos seguidos (~1 min) em tela cheia: é jogo ou vídeo, não uma troca rápida de janela.
         self._game_polls = self._game_polls + 1 if full_screen else 0
         if not full_screen:
+            if self._game_unloaded and not self._game_forced:
+                self._game_release()
             self._game_unloaded = False
         provider = getattr(getattr(self._orchestrator, 'ai_core', None), '_provider', None)
         if self._game_polls < 2 or self._game_unloaded or self._processing or not hasattr(provider, 'unload'):
@@ -1084,18 +1123,51 @@ class MainWindow(QMainWindow):
         if not hasattr(provider, 'unload'):
             return
         self._game_unloaded = True
+        from therion.context import semantic_index
+        semantic_index.pause()   # a busca por sentido não carrega o modelo de vetor durante o jogo
         def unload():
             try:
                 provider.unload()
             except Exception:
                 pass  # sem o Ollama no ar não há o que liberar
+            if getattr(self, '_game_free', False):
+                semantic_index.unload_all()   # também o modelo de vetor e o do plugin do Obsidian
         self._game_thread = threading.Thread(target=unload, name='therion-game-mode', daemon=True)
         self._game_thread.start()
 
+    def _game_release(self):
+        """Saiu do jogo: volta a busca por sentido e já deixa o modelo de conversa carregado."""
+        from therion.context import semantic_index
+        semantic_index.resume()
+        provider = getattr(getattr(self._orchestrator, 'ai_core', None), '_provider', None)
+        def warm():
+            try:
+                if hasattr(provider, 'warm'):
+                    provider.warm()
+            except Exception:
+                pass
+            index = getattr(self._orchestrator.second_brain, 'semantic', None)
+            try:
+                if index is not None:
+                    index.refresh()   # notas mudadas durante o jogo
+            except Exception:
+                pass
+        threading.Thread(target=warm, name='therion-game-release', daemon=True).start()
+
+    def _game_keep_free(self):
+        """A cada volta do relógio no jogo: se algo recarregou um modelo (ex.: Obsidian), tira de novo."""
+        if not getattr(self, '_game_free', False):
+            return
+        from therion.context import semantic_index
+        threading.Thread(target=semantic_index.unload_all, name='therion-game-free', daemon=True).start()
+
     def _set_game_mode(self, on):
         """Pedido falado ou digitado ("modo de jogo" / "sair do modo de jogo"); vale até o usuário desligar."""
+        was_on = self._game_forced
         self._game_forced = on
         self._game_unloaded = False
+        if was_on and not on:
+            self._game_release()
         if self._mini_orb is not None:
             from therion.interface import reminders
             self._mini_orb.set_quiet(on or reminders.do_not_disturb())   # sem esperar o tick de 30 s
@@ -1129,6 +1201,8 @@ class MainWindow(QMainWindow):
             self._sync_mini_orb()
         if self._game_mode:
             self._poll_game_mode(full_screen)
+        if self._game_forced or self._game_unloaded:
+            self._game_keep_free()
         if self._pc_watch is not None:
             self._poll_pc_watch(full_screen)
         from therion.core import voice_reminders
@@ -2261,6 +2335,7 @@ class MainWindow(QMainWindow):
                 self._append("Therion", "O aplicativo será encerrado após concluir a tarefa atual.")
             return
         self._closing = True
+        self._semantic_stop.set()
         if self._focus_mail_token is not None:
             self._focus_mail_token.cancel()   # a contagem de e-mails do fim do foco não segura o encerramento
         if hasattr(self._orchestrator, 'close'):

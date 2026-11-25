@@ -264,6 +264,10 @@ class OllamaProvider(AIProvider):
         """Tira o modelo da placa de vídeo agora; o próximo pedido o recarrega sozinho."""
         self._send_request({'model': self.model, 'messages': [], 'stream': False, 'keep_alive': 0}, timeout=15)
 
+    def warm(self):
+        """Carrega o modelo de volta na placa (saída do modo de jogo), sem gerar texto."""
+        self._send_request({'model': self.model, 'messages': [], 'stream': False, 'keep_alive': '5m'}, timeout=120)
+
     def describe_result(self, message: str, evidence: dict, context: dict) -> str:
         payload = self._build_payload(message, {'voice_conversation': True}, [])
         personal = evidence.get('kind')=='personal_context'
