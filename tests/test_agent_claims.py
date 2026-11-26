@@ -49,6 +49,14 @@ def test_passive_effect_claim_without_any_tool_is_unsupported():
     assert not unsupported_claim('A tarefa não foi encerrada.',[])
 
 
+def test_state_claim_with_esta_without_any_tool_is_unsupported():
+    # 24/11: murmúrio virou "Tarefa, ..." e o modelo disse que a tarefa "já está registrada" sem ferramenta.
+    assert unsupported_claim('A tarefa "Comprar pão" já está registrada na lista desta sessão.',[])
+    assert unsupported_claim('Os lembretes estão agendados.',[])
+    assert not unsupported_claim('Nada está registrado ainda.',[])
+    assert not unsupported_claim('A tarefa não está registrada.',[])
+
+
 def test_passive_wording_after_a_successful_read_is_not_blocked():
     # Relatar o que uma leitura mostrou ("foi concluída ontem") não é anunciar efeito.
     from therion.agent.contracts import ToolCall,ToolResult
