@@ -366,3 +366,10 @@ def test_detalhe_sozinho_abre_no_tamanho_normal(window):
     detail = d.workspace.register('detail-solo', 'Detalhes', _L('fictício'))
     d.workspace.open('detail-solo'); d._arrange_scene(); QApplication.processEvents()
     assert detail.geometry() == d.panel_opening_rect() and d.workspace.layout_mode() == 'single'
+
+
+def test_grade_some_com_janelas_largas_para_a_orbe_ficar_a_60fps(window):
+    d = scene(window); window.resize(1920, 1080); QApplication.processEvents(); d._arrange_scene()
+    assert d.grid_layer.isVisible()
+    d.workspace.open('tasks'); d.workspace.open('calendar'); d._arrange_scene()
+    assert d.workspace.layout_mode() == 'wide' and not d.grid_layer.isVisible()

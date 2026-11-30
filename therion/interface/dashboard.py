@@ -1096,6 +1096,8 @@ class Dashboard(QWidget):
         self.constellation.lower()
         self._update_navigation()
         self.grid_layer.setGeometry(self.rect());self.grid_layer.stackUnder(self.nav)
+        # Com janelas largas por cima da orbe, a grade recomposta a cada quadro custava ~5 FPS; elas cobrem o centro.
+        self.grid_layer.setVisible(self.workspace.layout_mode()!='wide')
         self.right_column.setVisible(self._column_visible())
         if self._column_visible():self.right_column.setGeometry(self.side_column());self.right_column.raise_()
         self.gear_button.move(self.width()-48,self.height()-48);self.gear_button.raise_()
