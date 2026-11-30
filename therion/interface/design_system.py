@@ -15,6 +15,24 @@ SPACING = 8
 RADIUS = 0
 
 
+# Modo de jogo: o que é ciano vira vermelho (spec HUD). Os pares são únicos para a troca voltar sem perda.
+GAME_SWAP = (('#3fd8ff', '#ff4d64'), ('#1f6f86', '#7a2633'), ('#123445', '#3a141b'))
+GAME = {'on': False}
+
+
+def accent():
+    """Ciano do tema, ou vermelho no modo de jogo (para quem desenha com QPainter)."""
+    return '#ff4d64' if GAME['on'] else COLORS['accent']
+
+
+def game_palette(sheet, on):
+    """Troca as cores de destaque de um QSS para o modo de jogo (on) ou de volta (off)."""
+    for cyan, red in GAME_SWAP:
+        source, target = (cyan, red) if on else (red, cyan)
+        sheet = sheet.replace(source, target).replace(source.upper(), target)
+    return sheet
+
+
 def qss(template):
     """Troca {nome} pelos tokens; chaves de CSS ficam duplicadas no modelo."""
     return template.format(**COLORS, **SHADES, ui=FONT_UI, mono=FONT_MONO)
@@ -72,7 +90,7 @@ QPlainTextEdit#input {{ font-size:14px; border:0; padding:4px; background:transp
 QPlainTextEdit#input:focus {{ border:0; }}
 QFrame#responsePreview {{ background:rgba(15,26,36,200); border:1px solid {line}; border-radius:0; }}
 QTextEdit#lastResponse {{ color:{text}; font-size:14px; border:0; background:transparent; }}
-QFrame#proposal {{ background:rgba(90,58,26,120); border:1px solid {amber}; border-radius:0; }}
+QFrame#proposal {{ background:transparent; border:0; }}
 QPushButton#sessionButton {{ font-size:12px; padding:6px 10px; background:{surface}; }}
 QPushButton#textLink {{ color:{accent}; background:transparent; border:0; padding:6px 2px; letter-spacing:2px; }}
 QPushButton#btnSend, QPushButton#btnVoice {{ padding:0; border:0; background:transparent; }}

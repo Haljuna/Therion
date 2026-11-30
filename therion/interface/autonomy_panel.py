@@ -285,18 +285,20 @@ class AutonomyPanel(QDialog):
             for app in data['apps']:
                 state=data['app_states'][app.id];card=self.app_cards.get(app.id)
                 if card is None:
-                    card=ExpandableRow(app.id,app.name,'Sem confirmação',True)
+                    card=ExpandableRow(app.id,app.name,'Sem confirmação',True,led=True)
+                    card.led.toggled.connect(lambda value,key=app.id:self.enable_app(key,value))
                     card.selected.connect(lambda identifier:self.select_row('apps',identifier))
                     card.check.toggled.connect(lambda value,key=app.id:self.toggle_app(key,value))
                     card.remove.clicked.connect(lambda _=False,key=app.id:self.remove_app(key))
                     card.add_action('Abrir',lambda _=False,key=app.id:self.open_app(key))
                     card.add_action('Editar apelidos',lambda _=False,key=app.id:self.edit_aliases(key))
-                    self.app_cards[app.id]=card;self.app_column.addWidget(card);self.icons.fill(card.icon,app.path)
+                    self.app_cards[app.id]=card;self.app_column.addWidget(card);self.icons.fill(card.icon,app.path,name=app.name)
                 count=state['verified_openings']
                 counted='1 abertura verificada' if count==1 else f'{count} aberturas verificadas'
                 card.title.setText(app.name);card.subtitle.setText(state['title']+' · '+counted)
                 card.info.setText('Executável: '+app.path+'\nApelidos: '+(', '.join(app.aliases) or 'nenhum')+
                     '\n\n'+state['detail']);self._set_check(card.check,state)
+                card.set_enabled(app.enabled)
                 card.expand(self.expanded['apps']==app.id)
             self._render_routines(data)
             self.destination.setText(data['memory_root'] or 'Selecione a área temporária já autorizada.')
@@ -380,6 +382,11 @@ class AutonomyPanel(QDialog):
             self.notify('Ainda não é possível ativar esta autorização.\n'+state['detail'])
             return True
         return False
+
+    def enable_app(self,identifier,value):
+        """Bolinha do aplicativo: desligado, o Therion não o abre. Só restringe; não cria permissão."""
+        if self._rendering or not self.snapshot:return
+        self.action(lambda:self.catalog.set_enabled(identifier,value))
 
     def toggle_app(self,identifier,value):
         if self._rendering or not self.snapshot:return

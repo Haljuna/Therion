@@ -2,7 +2,7 @@
 from PySide6.QtCore import QObject, QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame
-from .design_system import COLORS
+from .design_system import COLORS, accent
 
 _TONES = {'accent': COLORS['accent'], 'amber': COLORS['amber'], 'danger': COLORS['danger']}
 FILL = QColor(15, 26, 36, 219)   # surface #0f1a24 a 86%, como no protótipo
@@ -20,7 +20,7 @@ def cut_path(rect: QRectF, cut: float) -> QPainterPath:
 
 def paint_hud_box(p: QPainter, rect: QRectF, *, cut=12., tone='accent', accent_len=72.,
                   corner_mark=False, fill=FILL) -> None:
-    color = QColor(_TONES.get(tone, COLORS['accent']))
+    color = QColor(accent() if tone not in ('amber', 'danger') else _TONES[tone])
     line = QColor(COLORS['line']) if tone == 'accent' else QColor(color.red(), color.green(), color.blue(), 150)
     p.save()
     p.setRenderHint(QPainter.Antialiasing)

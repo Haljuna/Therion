@@ -425,8 +425,9 @@ def test_panel_headers_keep_content_outside_navigation_and_composer(window,key):
     d=window._dashboard;settle(lambda:not d.workers)
     panel=d.workspace.open(key);d._arrange_scene()
     assert d.panel_opening_rect().contains(panel.geometry())
-    # Layout gaveta: colada na barra da direita e ao lado do campo, sem cobri-lo.
-    assert panel.geometry().right()<d.nav.geometry().left() and panel.x()>d.composer.geometry().right()
+    # Tema HUD: entre o menu (esquerda) e a coluna direita, ao lado do campo, sem cobri-lo.
+    assert panel.x()>d.nav.geometry().right() and panel.geometry().right()<d.right_column.geometry().left()
+    assert panel.x()>d.composer.geometry().right()
     assert not panel.manually_placed
 
 
@@ -599,7 +600,7 @@ def test_compact_mode_shrinks_to_a_small_window_and_returns_to_the_same_place(wi
     assert d.compact and window.width()==420 and window.height()<=640
     assert d.compact_button.accessibleName()=='Voltar ao tamanho normal'
     for hidden in (d.nav,d.search,d.status_pill,d.organize_button,d.fullscreen_button):assert hidden.isHidden()
-    assert not d.compact_bar.isHidden() and d.compact_shortcuts['tasks'][0].text()=='3  tarefas'
+    assert not d.compact_bar.isHidden() and d.compact_shortcuts['tasks'][0].text()=='TAREFAS  3'   # tema HUD: nome em caixa alta e o número depois
     assert d.rect().contains(d.composer.geometry()) and d.rect().contains(d.compact_bar.geometry())
     assert d.compact_bar.geometry().bottom()<d.composer.y()
     assert d.constellation.focus_rect is not None and d._orb_target.bottom()<d.compact_bar.y()

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt,Signal,QTimer,QFileInfo,QEvent
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QFrame,QLabel,QVBoxLayout,QHBoxLayout,QToolButton,
+from PySide6.QtWidgets import (QAbstractButton,QFrame,QLabel,QVBoxLayout,QHBoxLayout,QToolButton,
     QCheckBox,QWidget,QFileIconProvider,QStyle,QDialog,QLineEdit,QPushButton,
     QScrollArea,QGridLayout,QSizePolicy)
 from shiboken6 import isValid
@@ -34,6 +34,58 @@ def scroll_column():
     return area,content,layout
 
 
+def app_icon(path, name):
+    """Ícone do .exe; sem ícone (ou sem arquivo), um quadrado com a inicial. Devolve (ícone, inicial ou '')."""
+    from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QFont
+    if path and Path(path).is_file():
+        icon = QFileIconProvider().icon(QFileInfo(str(path)))
+        if not icon.isNull():
+            return icon, ''
+    letter = (str(name).strip()[:1] or '?').upper()
+    pixmap = QPixmap(64, 64); pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap); p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor('#1f6f86'), 2)); p.setBrush(QColor('#0f1a24')); p.drawRect(2, 2, 60, 60)
+    font = QFont('Bahnschrift'); font.setPixelSize(30); font.setWeight(QFont.DemiBold); p.setFont(font)
+    p.setPen(QColor('#3fd8ff')); p.drawText(pixmap.rect(), Qt.AlignCenter, letter); p.end()
+    return QIcon(pixmap), letter
+
+
+class LedToggle(QAbstractButton):
+    """Bolinha liga/desliga: ligada fica verde com brilho que pulsa devagar (2,6 s); desligada, apagada."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QVariantAnimation
+        self.setCheckable(True); self.setChecked(True); self.setFixedSize(24, 24); self.setCursor(Qt.PointingHandCursor)
+        self._glow = 0.
+        self._pulse = QVariantAnimation(self); self._pulse.setStartValue(0.); self._pulse.setKeyValueAt(.5, 1.)
+        self._pulse.setEndValue(0.); self._pulse.setDuration(2600); self._pulse.setLoopCount(-1)
+        self._pulse.valueChanged.connect(self._set_glow)
+        self.toggled.connect(self._sync); self._sync(True)
+
+    def _set_glow(self, value):
+        self._glow = float(value); self.update()
+
+    def _sync(self, on):
+        self.setToolTip('Ligado · clique para desligar' if on else 'Desligado · clique para ligar')
+        self.setAccessibleName('Ligado' if on else 'Desligado')
+        self._pulse.start() if on else self._pulse.stop()
+        self.update()
+
+    def paintEvent(self, event):
+        from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient
+        from PySide6.QtCore import QPointF
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        c = QPointF(self.width()/2, self.height()/2)
+        if self.isChecked():
+            halo = QRadialGradient(c, 6+4*self._glow)
+            halo.setColorAt(0, QColor(95, 227, 161, 110)); halo.setColorAt(1, QColor(95, 227, 161, 0))
+            p.setPen(Qt.NoPen); p.setBrush(halo); p.drawEllipse(c, 6+4*self._glow, 6+4*self._glow)
+            p.setPen(QPen(QColor('#9ff0c8'), 1)); p.setBrush(QColor('#5fe3a1'))
+        else:
+            p.setPen(QPen(QColor('#33505f'), 1)); p.setBrush(QColor('#24394a'))
+        p.drawEllipse(c, 6, 6); p.end()
+
+
 class IconCache(QWidget):
     """Ícones nativos carregados um por evento, exclusivamente na thread Qt."""
     def __init__(self,parent):
@@ -41,8 +93,11 @@ class IconCache(QWidget):
         self.provider=QFileIconProvider();self.cache={};self.pending=[];self.scheduled=False
         self.fallback=parent.style().standardIcon(QStyle.SP_ComputerIcon)
 
-    def fill(self,target,path,size=32):
-        key=os.path.normcase(str(path));target.setPixmap(self.cache.get(key,self.fallback).pixmap(size,size))
+    def fill(self,target,path,size=32,name=''):
+        key=os.path.normcase(str(path))
+        if name and not Path(key).is_file():
+            target.setPixmap(app_icon(key,name)[0].pixmap(size,size));return   # sem .exe: quadrado com a inicial
+        target.setPixmap(self.cache.get(key,self.fallback).pixmap(size,size))
         if key not in self.cache:
             self.pending.append((weakref.ref(target),key,size))
             if not self.scheduled:self.scheduled=True;QTimer.singleShot(0,self.pump)
@@ -64,7 +119,7 @@ class IconCache(QWidget):
 class ExpandableRow(QFrame):
     selected=Signal(str)
 
-    def __init__(self,identifier,title,check_text='',remove=False,parent=None):
+    def __init__(self,identifier,title,check_text='',remove=False,parent=None,*,led=False):
         super().__init__(parent);self.identifier=identifier;self.pinned_details=False;self.setProperty('role','card');make_card(self)
         self.expandable=bool(check_text or remove)
         self.setProperty('selected',False);self.setFocusPolicy(Qt.StrongFocus if self.expandable else Qt.NoFocus)
@@ -83,6 +138,10 @@ class ExpandableRow(QFrame):
         if self.expandable:
             self.subtitle.installEventFilter(self);self.icon.installEventFilter(self)
         else:self.icon.hide()
+        self.led=None
+        if led:
+            self.led=LedToggle(self);header.addWidget(self.led)
+            self.led.toggled.connect(self._show_enabled)
         self.check=QCheckBox(check_text,self);self.check.setVisible(bool(check_text))
         self.check.setAccessibleName(check_text+' — '+title);header.addWidget(self.check)
         self.remove=QToolButton(self);self.remove.setText('×');self.remove.setProperty('role','remove')
@@ -94,6 +153,21 @@ class ExpandableRow(QFrame):
         self.body_layout.addWidget(self.info)
         self.actions=QHBoxLayout();self.actions.setSpacing(8);self.actions.addStretch()
         self.body_layout.addLayout(self.actions)
+
+    def set_enabled(self,on):
+        """Mostra o aplicativo ligado ou desligado sem emitir o clique (o painel decide a gravação)."""
+        if self.led is not None:
+            self.led.blockSignals(True);self.led.setChecked(bool(on));self.led.blockSignals(False);self.led._sync(bool(on))
+        self._show_enabled(bool(on))
+
+    def _show_enabled(self,on):
+        self.setProperty('off',not on)
+        for widget in (self.title,self.subtitle,self.icon):
+            effect=None
+            if not on:
+                from PySide6.QtWidgets import QGraphicsOpacityEffect
+                effect=QGraphicsOpacityEffect(widget);effect.setOpacity(.4)
+            widget.setGraphicsEffect(effect)
 
     def add_action(self,text,callback):
         action=button(text,callback);self.actions.insertWidget(self.actions.count()-1,action);return action

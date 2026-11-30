@@ -122,7 +122,7 @@ class ScenePanel(QFrame):
 
     def paintEvent(self,event):
         p=QPainter(self)
-        paint_hud_box(p,QRectF(self.rect()),cut=14.,accent_len=84.,corner_mark=False)
+        paint_hud_box(p,QRectF(self.rect()),cut=14.,accent_len=84.,tone=self.property('tone') or 'accent')
         p.end()
 
     def resizeEvent(self,event):
@@ -296,8 +296,11 @@ class SceneWorkspace(QObject):
             previous=self._return_to.get(active,'')
             if active not in self.primary_keys:
                 # Detalhe: ao lado do painel de onde veio, se ele ainda estiver aberto.
+                wide_rect=getattr(self.host,'wide_rect',None)
+                room=wide_rect() if wide_rect and not getattr(self.host,'compact',False) else area   # lado a lado: o centro todo
                 split=bool(previous in self.panels and self.panels[previous].window_state=='open'
-                           and self.host.width()>=1000 and area.width()>=860)
+                           and self.host.width()>=1000 and room.width()>=800)
+                if split:area=room
                 for key,panel in self.panels.items():
                     panel.setVisible(key==active or (split and key==previous))
                 if split:

@@ -125,7 +125,7 @@ def test_greeting_skips_model_and_returns_structured_ui(mailbox):
 def test_window_states_navigation_and_resize(window):
     window._select_interface('constellation',persist=False);window.resize(1440,900);window.show();QApplication.processEvents()
     d=window._dashboard;settle(lambda:not d.workers)
-    assert d.nav.width()==64 and d.activity_dock.isHidden()   # layout gaveta: sempre só ícones
+    assert d.nav.width()==230 and d.activity_dock.isHidden()   # tema HUD: menu com nomes à esquerda
     panel=d.workspace.open('tasks');before=panel.geometry()
     from PySide6.QtTest import QTest
     QTest.keyClick(panel.resize_handle,Qt.Key_Left)

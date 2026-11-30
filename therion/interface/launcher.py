@@ -29,14 +29,14 @@ ASSETS = REPO / 'therion' / 'assets'
 START_SCRIPT = REPO / 'scripts' / 'Start-Therion.ps1'
 PROGRESS_URL = 'http://127.0.0.1:3901/startup/progress'
 
-# Paleta do Therion (design_system.COLORS e o shader da orbe).
-BACKGROUND = '#09090F'
-TEXT = '#F1F0F7'
-MUTED = '#B5B1C5'
-ACCENT = '#A78BFA'
-LAVENDER = '#DDD6FE'
-DEEP = '#5C38B5'
-DANGER = '#FCA5A5'
+# Paleta do Therion (tema HUD, design_system.COLORS).
+BACKGROUND = '#0a1118'
+TEXT = '#dbe7ef'
+MUTED = '#9fb7c7'
+ACCENT = '#3fd8ff'
+LAVENDER = '#dbe7ef'
+DEEP = '#1f6f86'
+DANGER = '#ff5a5a'
 
 # Etapas: (rótulo, início e fim no anel de progresso, constante de tempo em s, estado da orbe).
 STEPS = (
@@ -45,6 +45,7 @@ STEPS = (
     ('IA', 0.62, 0.92, 18.0, 'executing'),
     ('Interface', 0.92, 1.00, 3.0, 'speaking'),
 )
+STEP_NAMES = tuple(step[0] for step in STEPS)
 # Linhas do script -> (etapa, frase).
 _LINES = (
     ('Preparando', 0, 'Despertando os serviços…'),
@@ -279,62 +280,44 @@ class OrbitOverlay(QWidget):
 
 
 class StepBar(QWidget):
-    """Quatro etapas ligadas por uma linha; a atual pulsa."""
+    """Quatro etapas como barras que acendem, com o tempo de cada uma (tema HUD)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(46)
+        self.setFixedHeight(54)
         self.current = 0
         self.error = False
         self.clock = 0.
         self.fill = 0.
+        self.times = [0.] * len(STEPS)   # segundos gastos em cada etapa
 
     def advance(self, dt: float) -> None:
         self.clock += dt
+        if self.current < len(STEPS) and not self.error:
+            self.times[self.current] += dt
         self.fill += (self.current - self.fill) * (1 - math.exp(-dt / .35))
         self.update()
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        n = len(STEPS)
-        margin = 46
-        span = (self.width() - 2 * margin) / (n - 1)
-        y = 12
-        xs = [margin + i * span for i in range(n)]
-        dim = QColor(MUTED)
-        dim.setAlpha(50)
-        p.setPen(QPen(dim, 1.2))
-        p.drawLine(QPointF(xs[0], y), QPointF(xs[-1], y))
-        lit = QColor(DANGER if self.error else ACCENT)
-        p.setPen(QPen(lit, 1.6))
-        p.drawLine(QPointF(xs[0], y), QPointF(xs[0] + self.fill * span, y))
-        font = QFont('Segoe UI Variable Text', 8)
-        font.setLetterSpacing(QFont.AbsoluteSpacing, 1.2)
-        p.setFont(font)
-        for i, x in enumerate(xs):
-            done = i < self.current
-            active = i == self.current
-            p.setPen(Qt.NoPen)
+        n = len(STEPS); gap = 10
+        width = (self.width() - gap * (n - 1)) / n
+        font = QFont('Bahnschrift'); font.setPixelSize(10); font.setLetterSpacing(QFont.AbsoluteSpacing, 2)
+        mono = QFont('Consolas'); mono.setPixelSize(10)
+        for i in range(n):
+            x = i * (width + gap)
+            done, active = i < self.current, i == self.current
+            pulse = .55 + .45 * math.sin(self.clock * 4) if active else 1.
+            color = QColor(DANGER if self.error and active else ACCENT if (done or active) else '#1c2b36')
             if active:
-                pulse = (self.clock * .8) % 1.
-                halo = QColor(DANGER if self.error else ACCENT)
-                halo.setAlpha(int(120 * (1 - pulse)))
-                p.setBrush(halo)
-                p.drawEllipse(QPointF(x, y), 4 + pulse * 9, 4 + pulse * 9)
-                p.setBrush(QColor(DANGER if self.error else LAVENDER))
-                p.drawEllipse(QPointF(x, y), 4.2, 4.2)
-            elif done:
-                p.setBrush(QColor(ACCENT))
-                p.drawEllipse(QPointF(x, y), 3.6, 3.6)
-            else:
-                p.setPen(QPen(dim, 1.2))
-                p.setBrush(QColor(BACKGROUND))
-                p.drawEllipse(QPointF(x, y), 3.4, 3.4)
-            text = QColor(TEXT if active else (MUTED if done else '#6E6A80'))
-            p.setPen(text)
-            label = STEPS[i][0].upper()
-            p.drawText(QRectF(x - 50, y + 10, 100, 18), Qt.AlignCenter, label)
+                color.setAlphaF(max(.3, pulse))
+            p.fillRect(QRectF(x, 4, width, 4), color)
+            p.setFont(font); p.setPen(QColor(TEXT if active else MUTED if done else '#3b5160'))
+            p.drawText(QRectF(x, 14, width, 16), Qt.AlignLeft | Qt.AlignVCenter, STEPS[i][0].upper())
+            if done or active:
+                p.setFont(mono); p.setPen(QColor(MUTED))
+                p.drawText(QRectF(x, 32, width, 16), Qt.AlignLeft | Qt.AlignVCenter, f'{self.times[i]:.1f} s')
+        p.end()
 
 
 class Splash(QWidget):
@@ -369,6 +352,9 @@ class Splash(QWidget):
         self._status.setAlignment(Qt.AlignCenter)
         self._status.setStyleSheet(f'color:{LAVENDER}; font-size:14px; background:transparent;')
         self._steps = StepBar(self)
+        self._total = QLabel('', self)
+        self._total.setAlignment(Qt.AlignCenter)
+        self._total.setStyleSheet(f'color:{MUTED}; font-family:Consolas; font-size:11px; background:transparent;')
         self._detail = QLabel('', self)
         self._detail.setAlignment(Qt.AlignCenter)
         self._detail.setWordWrap(True)
@@ -379,9 +365,9 @@ class Splash(QWidget):
         for button in (self._close, self._retry):
             button.setCursor(Qt.PointingHandCursor)
             button.setStyleSheet(
-                f'QPushButton {{ color:#E5E1F0; background:#211D30; border:1px solid #443B58;'
-                ' border-radius:12px; padding:7px 18px; font-size:12px; }'
-                f'QPushButton:hover {{ color:{TEXT}; background:#30283F; border-color:{ACCENT}; }}')
+                f'QPushButton {{ color:{TEXT}; background:#12222e; border:1px solid #2a3f4e;'
+                ' border-radius:0; padding:7px 18px; font-size:12px; letter-spacing:2px; }'
+                f'QPushButton:hover {{ color:{TEXT}; background:#123445; border-color:{ACCENT}; }}')
             button.hide()
         self._close.clicked.connect(QApplication.quit)
         self._retry.clicked.connect(self._restart)
@@ -396,10 +382,12 @@ class Splash(QWidget):
         self._status.setParent(bottom)
         self._steps.setParent(bottom)
         self._detail.setParent(bottom)
+        self._total.setParent(bottom)
         layout.addWidget(self._title)
         layout.addWidget(self._status)
         layout.addSpacing(8)
         layout.addWidget(self._steps)
+        layout.addWidget(self._total)
         layout.addWidget(self._detail)
         layout.addStretch()
         buttons = QHBoxLayout()
@@ -456,11 +444,11 @@ class Splash(QWidget):
             self.setWindowOpacity(min(1., self.windowOpacity() + dt / .45))
         # Título: letras se aproximam na entrada.
         self._title_spacing += (9. - self._title_spacing) * (1 - math.exp(-dt / .5))
-        font = QFont('Segoe UI Variable Display', 22, QFont.DemiBold)
+        font = QFont('Bahnschrift', 22, QFont.DemiBold)
         font.setLetterSpacing(QFont.AbsoluteSpacing, self._title_spacing)
         self._title.setFont(font)
         alpha = int(255 * ease(self._overlay.intro))
-        self._title.setStyleSheet(f'color:rgba(241,240,247,{alpha}); background:transparent;')
+        self._title.setStyleSheet(f'color:rgba(219,231,239,{alpha}); background:transparent;')
         # Progresso: dentro da etapa avança assintoticamente, sem nunca passar a próxima.
         if not self._done or self._overlay.state == 'done':
             _l, start, end, tau, _s = STEPS[self._step]
@@ -468,6 +456,8 @@ class Splash(QWidget):
             self._overlay.target = start + (end - start) * frac * .96 if self._overlay.state != 'done' else 1.
         self._overlay.advance(dt)
         self._steps.advance(dt)
+        step = min(self._steps.current, len(STEPS)-1)
+        self._total.setText(f'{now - self._started:.1f} s  ·  etapa {step+1} de {len(STEPS)}')
 
     def _go_step(self, index: int) -> None:
         if index <= self._step and self._step != 0:

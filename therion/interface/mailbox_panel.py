@@ -15,13 +15,13 @@ BACKGROUND_SYNC_SECONDS=120
 ROW_DATA=Qt.UserRole+1
 
 
-MAIL_BACKGROUND='#09090f'
+MAIL_BACKGROUND='#0a1118'
 
 
 _WHITE=[f'[style*="{prop}{color}" i]' for prop in ('background-color:','background-color: ','background:','background: ')
     for color in ('#fff','white','rgb(255,255,255)','rgb(255, 255, 255)')]+[f'[bgcolor="{c}" i]' for c in ('#fff','#ffffff','white')]
 MAIL_THEME_CSS=('<style>html,body{background:'+MAIL_BACKGROUND+'!important}'+','.join(_WHITE)+'{background:transparent!important}'
-    '::-webkit-scrollbar{width:10px;background:transparent}::-webkit-scrollbar-thumb{background:#3a3550;border-radius:5px}</style>')
+    '::-webkit-scrollbar{width:10px;background:transparent}::-webkit-scrollbar-thumb{background:#2a3f4e;border-radius:0}</style>')
 
 
 def themed_mail_html(html):
@@ -69,26 +69,26 @@ class MailDelegate(QStyledItemDelegate):
         if not isinstance(row,dict):return super().paint(painter,option,index)
         painter.save();rect=option.rect
         selected=bool(option.state & QStyle.State_Selected)
-        if selected:painter.fillRect(rect,QColor('#1C1430'))
-        elif option.state & QStyle.State_MouseOver:painter.fillRect(rect,QColor(155,125,230,12))
-        if selected:painter.fillRect(QRect(rect.x(),rect.y()+9,3,rect.height()-18),QColor('#9574E5'))
+        if selected:painter.fillRect(rect,QColor('#123445'))
+        elif option.state & QStyle.State_MouseOver:painter.fillRect(rect,QColor(63,216,255,12))
+        if selected:painter.fillRect(QRect(rect.x(),rect.y()+9,3,rect.height()-18),QColor('#3fd8ff'))
         box=rect.adjusted(14,10,-12,-10);font=QFont(option.font);font.setPixelSize(12);font.setWeight(QFont.Normal)
-        painter.setFont(font);painter.setPen(QColor('#B5B1C5'))
+        painter.setFont(font);painter.setPen(QColor('#9fb7c7'))
         date=row.get('display_date','');date_width=min(108,painter.fontMetrics().horizontalAdvance(date)+10)
         painter.drawText(QRect(box.x(),box.y(),max(1,box.width()-date_width),18),Qt.AlignLeft|Qt.AlignVCenter,
             painter.fontMetrics().elidedText(sender_name(row['sender']),Qt.ElideRight,max(1,box.width()-date_width)))
-        painter.setPen(QColor('#B5B1C5'));painter.drawText(QRect(box.right()-date_width,box.y(),date_width,18),Qt.AlignRight|Qt.AlignVCenter,date)
+        painter.setPen(QColor('#9fb7c7'));painter.drawText(QRect(box.right()-date_width,box.y(),date_width,18),Qt.AlignRight|Qt.AlignVCenter,date)
         font.setPixelSize(14);font.setWeight(QFont.DemiBold if row.get('unread') else QFont.Medium);painter.setFont(font)
-        painter.setPen(QColor('#F1F0F7' if row.get('unread') else '#F1F0F7'))
+        painter.setPen(QColor('#dbe7ef' if row.get('unread') else '#9fb7c7'))
         subject=('● ' if row.get('unread') else '')+row['subject']
         painter.drawText(QRect(box.x(),box.y()+24,box.width(),22),Qt.AlignVCenter,
             painter.fontMetrics().elidedText(subject,Qt.ElideRight,box.width()))
-        font.setPixelSize(12);font.setWeight(QFont.Normal);painter.setFont(font);painter.setPen(QColor('#B5B1C5'))
+        font.setPixelSize(12);font.setWeight(QFont.Normal);painter.setFont(font);painter.setPen(QColor('#9fb7c7'))
         priority=mail_priority(row);prefix=(priority['label']+' · ') if priority['label'] else ''
         preview=prefix+' '.join(row.get('snippet','').split())
         painter.drawText(QRect(box.x(),box.y()+52,box.width(),18),Qt.AlignVCenter,
             painter.fontMetrics().elidedText(preview,Qt.ElideRight,box.width()))
-        painter.setPen(QPen(QColor(108,81,175,32),1));painter.drawLine(rect.left()+14,rect.bottom(),rect.right()-12,rect.bottom())
+        painter.setPen(QPen(QColor(42,63,78,255),1));painter.drawLine(rect.left()+14,rect.bottom(),rect.right()-12,rect.bottom())
         painter.restore()
 
 
@@ -143,8 +143,8 @@ class MailboxPanel(QWidget):
             QTextEdit#mailBody { font-size:14px; padding:17px; border-radius:10px; }
             QListWidget#mailList { padding:0; border-radius:10px; }
             QListWidget#mailList::item { padding:0; border:0; }
-            QLabel#mailSubject { font-size:17px; font-weight:600; color:#F1F0F7; }
-            QLabel#mailMeta { color:#B5B1C5; font-size:12px; }
+            QLabel#mailSubject { font-size:16px; font-weight:600; color:#dbe7ef; letter-spacing:1px; }
+            QLabel#mailMeta { color:#9fb7c7; font-size:12px; }
         ''')
         self.jobs={};self.pending={};self.generation=0;self.selection_epoch=0
         self.account=None;self.query='in:inbox';self.items=[];self.loaded_items=[];self.next_page=None;self.selected=None

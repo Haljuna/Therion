@@ -9,9 +9,9 @@ from therion.interface.design_system import COMPONENT_STYLE
 def test_free_windows_stay_clear_of_header_navigation_and_composer(window):
     d=scene(window);d.navigate(3);tasks=d.workspace.panels['tasks']
     drag(tasks.title_bar,-2000,-2000)
-    assert tasks.y()>=64 and tasks.x()>=8
+    assert tasks.y()>=64 and tasks.x()>d.nav.geometry().right()   # tema HUD: menu à esquerda
     drag(tasks.title_bar,3000,3000)
-    assert tasks.geometry().right()<d.nav.geometry().left()
+    assert tasks.geometry().right()<d.right_column.geometry().left()
     assert d.rect().contains(tasks.geometry())
 
 

@@ -17,11 +17,13 @@ from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QVBoxLayout
     QTabWidget, QComboBox, QCheckBox, QScrollArea, QSizePolicy, QInputDialog,
     QFormLayout, QSpinBox, QMessageBox, QFileDialog, QToolButton, QGroupBox, QGridLayout)
 from therion.agent.contracts import CancellationToken, ToolResult
-from .hud_shape import make_card
+from .hud_shape import make_card, HudFrame
+from .hud_logo import LogoMark
+from .home_column import DayCard, SystemCard, ConfirmCard, LiveChat, MuteButton, GridLayer, RecentQueries
 from .constellation import Constellation
 from .dashboard_data import DashboardSource
 from .presentation import Presentation, QualityController, normalized_level, WorkspacePresentation
-from .design_system import COMPONENT_STYLE, history_html, COLORS, qss
+from .design_system import COMPONENT_STYLE, history_html, COLORS, qss, game_palette, GAME
 from .voice_meter import VoiceMeter
 from .workspace import SceneWorkspace
 from .singularity_chrome import OrbShortcut, GlyphSkin, AgendaDelegate, TaskDelegate
@@ -92,7 +94,7 @@ PATHS = [
 
 def icon(index, active=False):
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-           '<path d="'+PATHS[index]+'" fill="none" stroke="'+('#A387E8' if active else '#B5B1C5')+'" stroke-width="1.6" '
+           '<path d="'+PATHS[index]+'" fill="none" stroke="'+('#3fd8ff' if active else '#9fb7c7')+'" stroke-width="1.6" '
            'stroke-linecap="round" stroke-linejoin="round"/></svg>')
     pixmap = QPixmap(48,48); pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap); QSvgRenderer(svg.encode()).render(painter); painter.end()
@@ -193,7 +195,7 @@ class HomeGlance(QFrame):
     QLabel#glanceIcon { background:rgba(196,181,253,38); border-radius:10px; }
     QLabel#glanceTitle { color:rgba(241,240,247,153); font-size:11px; letter-spacing:1px; }
     QLabel#glanceValue { color:#F1F0F7; font-size:18px; font-weight:600; }
-    QLabel#glanceDetail { color:#C4B5FD; font-size:12px; }
+    QLabel#glanceDetail { color:#3fd8ff; font-size:12px; }
     """
     def __init__(self,dashboard):
         super().__init__(dashboard)
@@ -295,6 +297,7 @@ class Dashboard(QWidget):
         self.menu_toggle.setToolTip('Expandir ou recolher navegação');self.menu_toggle.clicked.connect(self.toggle_navigation)
         top.addWidget(self.menu_toggle)
         self.menu_toggle.hide()   # layout gaveta: a barra da direita é sempre só ícones
+        self.logo=LogoMark(36);top.addWidget(self.logo)
         self.brand_label=label('THERION','brand');top.addWidget(self.brand_label); top.addStretch()
         self.organize_button=QToolButton();self.organize_button.setObjectName('headerAction')
         self.organize_button.setText('Organizar');self.organize_button.setToolTip('Restaurar a organização dos painéis abertos')
@@ -304,7 +307,7 @@ class Dashboard(QWidget):
         self.search.returnPressed.connect(self.search_history)
         self.status_pill=QFrame();self.status_pill.setObjectName('statusPill')
         pill=QHBoxLayout(self.status_pill);pill.setContentsMargins(14,5,14,5);pill.setSpacing(10)
-        self.state_light=label('●');self.state_light.setStyleSheet('color:#9574E5; font-size:14px;')
+        self.state_light=label('●');self.state_light.setStyleSheet('color:#3fd8ff; font-size:14px;')
         self.state_light.setAccessibleName('Indicador de estado');pill.addWidget(self.state_light)
         self.status = label('Pronto para conversar','state'); self.status.setMaximumWidth(290); self.status.setWordWrap(False); pill.addWidget(self.status)
         divider=QFrame();divider.setFixedSize(1,16);divider.setStyleSheet('background:#373244;');pill.addWidget(divider)
@@ -312,7 +315,7 @@ class Dashboard(QWidget):
         for key,title in [('ai','IA'),('voice','Voz'),('stt','Parakeet'),('mail','Gmail')]:
             dot=QLabel(title);dot.setObjectName('healthDot');dot.setTextFormat(Qt.RichText);dot.setWordWrap(False)
             pill.addWidget(dot);self.health_dots[key]=(dot,title)
-        top.addWidget(self.status_pill)
+        top.addWidget(self.status_pill);self.status_pill.hide();self.organize_button.hide()
         self.clock=label(datetime.now().astimezone().strftime('%d/%m/%Y   ·   %H:%M'),'clock');self.clock.setWordWrap(False);top.addWidget(self.clock)
         self.fullscreen_button=QToolButton();self.fullscreen_button.setObjectName('headerAction')
         self.fullscreen_button.setFixedSize(32,32);self.fullscreen_button.setCheckable(True)
@@ -332,8 +335,8 @@ class Dashboard(QWidget):
         self.find_shortcut=QShortcut(QKeySequence('Ctrl+F'),self);self.find_shortcut.activated.connect(self.open_search)
         root.addWidget(header)
         middle = QHBoxLayout(); middle.setSpacing(0); root.addLayout(middle,1)
-        self.nav = QWidget(); self.nav.setFixedWidth(64)
-        nav = QVBoxLayout(self.nav);self.nav_layout=nav; nav.setContentsMargins(6,16,6,16); nav.setSpacing(8)
+        self.nav = QWidget(); self.nav.setFixedWidth(self.NAV_WIDE)
+        nav = QVBoxLayout(self.nav);self.nav_layout=nav; nav.setContentsMargins(16,16,0,16); nav.setSpacing(8)
         self.nav_buttons = []
         for index, title in enumerate(SECTION_TITLES):
             b = button(title,lambda checked=False,i=index:self.navigate(i))
@@ -344,17 +347,18 @@ class Dashboard(QWidget):
         self.mail_nav=button('E-mails',lambda:self.toggle_mail());self.mail_nav.setObjectName('nav')
         self.mail_nav.setCheckable(True);self.mail_nav.setIcon(icon(7));self.mail_nav.setIconSize(QSize(20,20))
         self.mail_nav.setFixedHeight(42);self.mail_nav.setToolTip('Caixa de e-mails');nav.insertWidget(4,self.mail_nav)
-        self.nav_caption=label('INTELIGÊNCIA\nEM MOVIMENTO','muted'); nav.addWidget(self.nav_caption)
+        self.nav_caption=label('INTELIGÊNCIA\nEM MOVIMENTO','muted'); nav.addWidget(self.nav_caption);self.nav_caption.hide()
         self.nav_badges={}
         for key,owner in [('calendar',self.nav_buttons[2]),('tasks',self.nav_buttons[3]),('mail',self.mail_nav)]:
             badge=QLabel('',owner);badge.setObjectName('navBadge');badge.setAlignment(Qt.AlignCenter)
             badge.setAttribute(Qt.WA_TransparentForMouseEvents);badge.hide();self.nav_badges[key]=badge
         self._badge_counts={}
         nav.insertStretch(nav.indexOf(self.nav_buttons[-1]))
+        self.nav_buttons[6].hide()   # Configurações: pela engrenagem no canto
+        self.live_chat=LiveChat();self.live_chat.setMinimumHeight(220);nav.addWidget(self.live_chat)
         content = QWidget(); center = QVBoxLayout(content); center.setContentsMargins(24,0,16,16); center.setSpacing(8)
-        middle.addWidget(content,1)
-        # Layout gaveta: a barra fica na borda direita e as seções abrem coladas nela.
-        middle.addWidget(self.nav)
+        # Tema HUD: menu à esquerda; a coluna direita (agenda, tarefas, sistema) é posicionada em _arrange_scene.
+        middle.addWidget(self.nav);middle.addWidget(content,1)
         self.pages = QStackedWidget(); center.addWidget(self.pages,1)
         self.home = QWidget(); home = QHBoxLayout(self.home); home.setContentsMargins(0,0,0,0); home.setSpacing(24)
         stage = QWidget(); stage_layout = QVBoxLayout(stage); stage_layout.setContentsMargins(0,0,0,0)
@@ -366,7 +370,7 @@ class Dashboard(QWidget):
         self.hero_space.installEventFilter(self)
         self.intro = QLabel('Como posso ajudar, senhor?',self)
         self.intro.setAlignment(Qt.AlignCenter)
-        self.intro.setStyleSheet('background:transparent; color:#B9AADE; font-family:Segoe UI; font-size:12px; letter-spacing:2px;')
+        self.intro.setStyleSheet('background:transparent; color:#9fb7c7; font-size:12px; letter-spacing:2px;')
         self.intro.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.greeting_kicker=QLabel('',self);self.greeting_kicker.setObjectName('greetingKicker')
         self.greeting_title=QLabel('Como posso ajudar?',self);self.greeting_title.setObjectName('greetingTitle')
@@ -380,8 +384,8 @@ class Dashboard(QWidget):
                               ('Nova tarefa',lambda:self.add_task(0)),
                               ('Abrir o Obsidian',lambda:self.quick_command('Abrir o Obsidian'))]:
             action=QPushButton(text);action.setObjectName('quickAction');action.setCursor(Qt.PointingHandCursor)
-            action.setStyleSheet('QPushButton { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; color:#E5E1F0; font-size:13px; padding:0 16px; min-height:34px; max-height:34px; }'
-                                 'QPushButton:hover { border-color:#A78BFA; background:rgba(98,80,128,60); } QPushButton:disabled { color:#8E8A9C; }')
+            action.setStyleSheet(qss('QPushButton {{ background:rgba(15,26,36,200); border:1px solid {line}; color:{text}; font-size:12px; letter-spacing:1px; padding:0 16px; min-height:32px; max-height:32px; }}'
+                                     'QPushButton:hover {{ border-color:{accent}; background:{sel}; }} QPushButton:disabled {{ color:{faint}; }}'))
             action.setToolTip('Mesmo efeito de pedir “'+text+'”: confirmações continuam valendo.' if text!='Nova tarefa' else 'Abre o formulário de nova tarefa')
             action.clicked.connect(callback);quick.addWidget(action);self.quick_actions.append(action)
         quick.addStretch()
@@ -416,6 +420,8 @@ class Dashboard(QWidget):
         self.sessions_toggle.setCheckable(True)
         history_buttons.addWidget(self.sessions_toggle)
         self.latest_button=button('Ir para o mais recente',self.scroll_to_latest)
+        self.message_count=label('0 mensagens','muted');self.message_count.setWordWrap(False)
+        history_buttons.addStretch();history_buttons.addWidget(self.message_count)
         history_buttons.addWidget(self.latest_button)
         layout.addLayout(history_buttons); self.pages.addWidget(conversation)
         agenda, layout = scroll_page()
@@ -455,6 +461,8 @@ class Dashboard(QWidget):
         layout.addWidget(button('Consultar fontes',self.search_knowledge))
         layout.addWidget(button('Estado da memória',lambda:self.command('status da memoria')))
         layout.addWidget(button('Revisões disponíveis',lambda:self.command('liste as revisoes de aprendizados')))
+        self.recent_queries=RecentQueries();layout.addWidget(self.recent_queries)
+        self.recent_queries.picked.connect(lambda q:(self.knowledge_query.setText(q),self.search_knowledge()))
         layout.addStretch(); self.pages.addWidget(knowledge)
         tools, layout = scroll_page()
         layout.addWidget(label('As ferramentas agora ficam em Configurações.','muted')); layout.addStretch()
@@ -495,6 +503,7 @@ class Dashboard(QWidget):
         layout.addWidget(button('Usar esta interface ao iniciar',lambda:w._select_interface('constellation')))
         layout.addWidget(button('Voltar à interface clássica',lambda:w._select_interface('classic')))
         layout=settings_group('Diagnóstico')
+        self.diagnostic_card=SystemCard();layout.addWidget(self.diagnostic_card)   # pontos de saúde que saíram do cabeçalho
         layout.addWidget(self.settings_status)
         layout.addWidget(label('Detalhes de execução, renderização e provedor ficam nesta área.','muted'))
         self.diagnostic_slot=QVBoxLayout();layout.addLayout(self.diagnostic_slot)
@@ -503,12 +512,12 @@ class Dashboard(QWidget):
         self.confirm_overlay=QWidget(self)
         confirmations=QVBoxLayout(self.confirm_overlay);confirmations.setContentsMargins(0,0,0,0)
         self.confirm_slot=QVBoxLayout();confirmations.addLayout(self.confirm_slot)
-        self.proposal_bar = QFrame(); self.proposal_bar.setObjectName('proposal')
+        self.proposal_bar = HudFrame(tone='amber'); self.proposal_bar.setObjectName('proposal')
         proposal = QVBoxLayout(self.proposal_bar); self.proposal_text = QTextEdit()
         self.proposal_text.setReadOnly(True); self.proposal_text.setMaximumHeight(100)
         proposal.addWidget(self.proposal_text)
         approvals = QHBoxLayout()
-        self.approve = button('Confirmar proposta',self.approve_proposal)
+        self.approve = button('Confirmar proposta',self.approve_proposal);self.approve.setProperty('tone','amber')
         self.discard = button('Cancelar proposta',self.discard_proposal)
         approvals.addWidget(self.approve); approvals.addWidget(self.discard); proposal.addLayout(approvals)
         self.proposal_bar.hide();confirmations.addWidget(self.proposal_bar)
@@ -521,12 +530,35 @@ class Dashboard(QWidget):
         self.input_slot = QHBoxLayout(self.composer); self.input_slot.setSpacing(8)
         self.input_slot.setContentsMargins(12,6,8,6)
         self.composer_space=QWidget();self.composer_space.setFixedHeight(116);center.addWidget(self.composer_space)
+        self.mute_button=MuteButton();self.mute_button.toggled.connect(lambda on:self.window.set_mic_muted(on))
+        self.input_slot.addWidget(self.mute_button)
         self.meter=VoiceMeter();self.meter.setFixedSize(42,30); self.input_slot.addWidget(self.meter)
         self.notice_slot = QVBoxLayout(); center.addLayout(self.notice_slot)
         self.nav_buttons[0].setChecked(True)
         self.nav_buttons[0].setIcon(icon(0,True))
         self.workspace=SceneWorkspace(self,self.workspace_rect,self.panel_opening_rect)
         self.workspace.changed.connect(self._workspace_changed)
+        self.grid_layer=GridLayer(self)
+        self.right_column=QWidget(self);column=QVBoxLayout(self.right_column);column.setContentsMargins(0,0,0,0);column.setSpacing(14)
+        self.day_card=DayCard();self.system_card=SystemCard();self.confirm_card=ConfirmCard()
+        for card in (self.day_card,self.system_card,self.confirm_card):column.addWidget(card)
+        self.confirm_card.confirm.clicked.connect(self.approve_proposal);self.confirm_card.cancel.clicked.connect(self.discard_proposal)
+        column.addStretch()
+        self.day_card.open_agenda.connect(lambda:self.navigate(2));self.day_card.open_tasks.connect(lambda:self.navigate(3))
+        self.gear_button=QToolButton(self);self.gear_button.setObjectName('headerAction');self.gear_button.setIcon(icon(6))
+        self.gear_button.setFixedSize(36,36);self.gear_button.setToolTip('Configurações');self.gear_button.setAccessibleName('Configurações')
+        self.gear_button.clicked.connect(lambda:self.navigate(6))
+        # Compacto: faixa âmbar "! AGUARDA" com Sim e Não quando há confirmação pendente.
+        self.compact_wait=HudFrame(self,tone='amber',cut=8,accent_len=40);wait=QHBoxLayout(self.compact_wait)
+        wait.setContentsMargins(12,8,10,8);wait.setSpacing(10)
+        mark=QLabel('! AGUARDA');mark.setStyleSheet('color:#ff9a3c; font-size:11px; font-weight:600; letter-spacing:2px;');wait.addWidget(mark)
+        self.compact_wait.text=QLabel('');self.compact_wait.text.setStyleSheet('font-size:12px; font-weight:600;');wait.addWidget(self.compact_wait.text,1)
+        yes=QPushButton('SIM');yes.setProperty('tone','amber');no=QPushButton('NÃO')
+        for b in (yes,no):b.setProperty('size','sm');wait.addWidget(b)
+        yes.clicked.connect(self.approve_proposal);no.clicked.connect(self.discard_proposal)
+        self.compact_wait.hide()
+        self.state_line=QLabel('',self);self.state_line.setObjectName('state');self.state_line.setAlignment(Qt.AlignCenter)
+        self.state_line.setAttribute(Qt.WA_TransparentForMouseEvents)
         preferred=[QSize(700,520),QSize(480,520),QSize(420,540),QSize(600,440),QSize(620,480),QSize(650,540)]
         contents=[self.pages.widget(i) for i in range(1,7)]
         for index,(page,size) in enumerate(zip(contents,preferred),1):
@@ -562,9 +594,10 @@ class Dashboard(QWidget):
         self.compact_shortcuts={}
         for key,title,callback in [('calendar','agenda',lambda:self.navigate(2)),('tasks','tarefas',lambda:self.navigate(3)),
                                    ('mail','e-mails',lambda:self.open_mail())]:
+            title=title.upper()
             shortcut=QPushButton(title);shortcut.setObjectName('quickAction');shortcut.setCursor(Qt.PointingHandCursor)
-            shortcut.setStyleSheet('QPushButton { background:#14131E; border:1px solid #373244; border-radius:12px; color:#F1F0F7; font-size:12px; padding:0; min-height:44px; max-height:44px; }'
-                                   'QPushButton:hover { border-color:#A78BFA; }')
+            shortcut.setStyleSheet(qss('QPushButton {{ background:rgba(15,26,36,220); border:1px solid {line}; color:{text}; font-size:11px; letter-spacing:3px; padding:0; min-height:40px; max-height:40px; }}'
+                                       'QPushButton:hover {{ border-color:{accent}; }}'))
             shortcut.clicked.connect(callback);row.addWidget(shortcut);self.compact_shortcuts[key]=(shortcut,title)
         self.compact_bar.hide()
         self.sync_compact()
@@ -596,13 +629,25 @@ class Dashboard(QWidget):
         title='Voltar ao tamanho normal' if on else 'Modo compacto'
         self.compact_button.setChecked(on);self.compact_button.setIcon(icon(9 if on else 10))
         self.compact_button.setToolTip(title);self.compact_button.setAccessibleName(title)
-        for widget in (self.organize_button,self.search,self.status_pill,self.fullscreen_button,self.header_controls['Buscar'],self.nav):
+        self.organize_button.hide();self.status_pill.hide()   # tema HUD: a saúde fica no cartão Sistema
+        for widget in (self.search,self.fullscreen_button,self.header_controls['Buscar'],self.nav):
             widget.setVisible(not on)
         if on:self.clock.setVisible(False)
+        self.meter.setVisible(not on)   # compacto: o campo de digitar precisa do espaço
+        talk=getattr(self.window,'_conversation_button',None)
+        if talk is not None and talk.text() in ('Conversar por voz','Voz'):talk.setText('Voz' if on else 'Conversar por voz')
+        if hasattr(self,'state_line'):self.state_line.setVisible(not on)
         self.compact_bar.setVisible(on and self.active and not self.workspace.visible_keys())
 
     def _rail(self):
+        """Largura reservada à direita: a coluna (agenda, tarefas, sistema) quando aparece."""
+        return self.side_column().width()+16 if self._column_visible() else 0
+
+    def _left_reserve(self):
         return 0 if self.compact else self.nav.width()
+
+    def _column_visible(self):
+        return not self.compact and self.width()>=1100
 
     def toggle_navigation(self):
         self.nav_expanded=not self.nav_expanded;self._update_navigation();QTimer.singleShot(0,self._arrange_scene)
@@ -612,10 +657,16 @@ class Dashboard(QWidget):
         self.fullscreen_button.setChecked(full);self.fullscreen_button.setIcon(icon(10 if full else 9))
         self.fullscreen_button.setToolTip(title+' (F11)');self.fullscreen_button.setAccessibleName(title)
 
+    NAV_WIDE,NAV_NARROW=230,64
+
     def _update_navigation(self):
-        expanded=False   # layout gaveta: só ícones, com o nome na dica
-        self.nav.setFixedWidth(64)
-        self.nav_layout.setContentsMargins(6,16,6,16)
+        workspace=getattr(self,'workspace',None)
+        wide_open=workspace is not None and workspace.layout_mode()=='wide' and self.width()<1600
+        # Tema HUD: nomes à esquerda; em janela estreita (ou com janela larga abaixo de 1600 px), só ícones.
+        expanded=self.width()>=1200 and not wide_open
+        self.nav.setFixedWidth(self.NAV_WIDE if expanded else self.NAV_NARROW)
+        self.nav_layout.setContentsMargins(16 if expanded else 6,16,0 if expanded else 6,16)
+        if hasattr(self,'live_chat'):self.live_chat.setVisible(expanded and self.height()>=760)
         for b,title in zip(self.nav_buttons,SECTION_TITLES):b.setText(title if expanded else '')
         self.mail_nav.setText('E-mails' if expanded else '')
         self.menu_toggle.setAccessibleName('Recolher navegação' if expanded else 'Expandir navegação')
@@ -705,7 +756,7 @@ class Dashboard(QWidget):
         for key,title in [('saved','Salvas'),('temporary','Da conversa')]:
             page = QWidget(); content = QVBoxLayout(page); content.setContentsMargins(0,4,0,0)
             if key == 'temporary':
-                content.addWidget(label('Temporárias · apagadas ao limpar ou encerrar.','muted'))
+                note=label('Temporárias, apagadas ao limpar ou encerrar.','muted');note.setObjectName('note');content.addWidget(note)
             listing = QListWidget(); listing.setAccessibleName('Tarefas '+title)
             listing.setItemDelegate(TaskDelegate(listing,lambda item,k=key:self.toggle_task(k,item)))
             if compact: listing.setObjectName('summaryList')
@@ -957,9 +1008,9 @@ class Dashboard(QWidget):
         return self.width()>=1200
 
     def side_column(self):
-        # Layout gaveta: a faixa da direita, ao lado da barra, é onde a gaveta abre.
-        width=340
-        return QRect(self.width()-self.nav.width()-12-width,72,width,self.height()-72-24)
+        # Coluna direita sempre visível (spec HUD): agenda de hoje + tarefas, sistema e confirmação.
+        width=340 if self.width()>=1600 else 300
+        return QRect(self.width()-16-width,72,width,self.height()-72-24)
 
     @property
     def tile_reserve(self):
@@ -981,10 +1032,10 @@ class Dashboard(QWidget):
             composer=getattr(self,'composer',None)
             bottom=composer.y()-12 if composer is not None and composer.y()>360 else self.height()-8
             return QRect(8,60,max(300,self.width()-16),max(240,bottom-60))
-        right=self.width()-self.nav.width()-12
+        right=self.width()-self._rail()-12
         # E-mail abaixo de 900 px vira lista ou leitura; 920 mantém as duas lado a lado quando cabe.
         width=max(920 if key=='mail' else 360,min(1100 if wide else 560,round(self.width()*(.62 if wide else .36))))
-        width=min(width,max(300,right-24))
+        width=min(width,max(300,right-(self._left_reserve()+8+self.tile_reserve)))   # o mesmo limite de _tile
         return QRect(right-width,72,width,max(240,self.height()-72-24))
 
     ORB_SCALE={'none':1.,'single':.78,'wide':.16}
@@ -997,16 +1048,16 @@ class Dashboard(QWidget):
         """Centro inteiro para janela larga ou duas janelas: acima do campo de digitar."""
         area=self.workspace_rect()
         composer=getattr(self,'composer',None)
-        bottom=composer.y()-12 if composer is not None and composer.y()>area.top()+300 else area.bottom()-140
+        bottom=composer.y()-40 if composer is not None and composer.y()>area.top()+300 else area.bottom()-160   # acima da linha de estado
         return QRect(area.left()+16,72,area.width()-24,max(240,bottom-72))
 
     def center_region(self):
         # Entre a borda esquerda e a barra (ou a gaveta aberta): orbe, legenda e campo ficam centrados aí.
-        right=self.width()-self._rail()-24
+        right=self.width()-self._rail()-24;start=self._left_reserve()+24
         workspace=getattr(self,'workspace',None)
         if workspace is not None and workspace.layout_mode()=='single' and not self.compact:
             right=min(right,min(self._panel_left(workspace.panels[key]) for key in workspace.visible_keys())-24)
-        return 24,max(200,right-24)
+        return start,max(200,right-start)
 
     @staticmethod
     def _panel_left(panel):
@@ -1017,7 +1068,7 @@ class Dashboard(QWidget):
     def workspace_rect(self):
         # Área onde as janelas podem ficar: abaixo do cabeçalho e à esquerda da barra.
         nav=getattr(self,'nav',None)
-        return self.rect().adjusted(8,56 if self.compact else 64,-((self._rail() if nav is not None else 0)+8),-8)
+        return self.rect().adjusted((self._left_reserve() if nav is not None else 0)+8,56 if self.compact else 64,-((self._rail() if nav is not None else 0)+8),-8)
 
     def panel_opening_rect(self):
         return self.drawer_rect()
@@ -1043,6 +1094,11 @@ class Dashboard(QWidget):
         self.workspace.reflow()   # posiciona os painéis antes de a orbe medir o espaço livre
         self.constellation.setGeometry(self.rect())
         self.constellation.lower()
+        self._update_navigation()
+        self.grid_layer.setGeometry(self.rect());self.grid_layer.stackUnder(self.nav)
+        self.right_column.setVisible(self._column_visible())
+        if self._column_visible():self.right_column.setGeometry(self.side_column());self.right_column.raise_()
+        self.gear_button.move(self.width()-48,self.height()-48);self.gear_button.raise_()
         opened=self.workspace.visible_keys()
         # A orbe fica no centro do espaço livre; com a gaveta aberta ela desliza para a esquerda.
         left,region=self.center_region()
@@ -1079,10 +1135,11 @@ class Dashboard(QWidget):
         self.composer.setGeometry(x,composer_y,width,composer_height)
         self.intro.setGeometry(x,composer_y-64,width,40)
         self.control_bar.setGeometry(left,composer_y+composer_height+8,available,control_height)
+        self.state_line.setGeometry(left,composer_y-30,available,22);self.state_line.raise_()
         # Saudação logo abaixo da orbe da tela inicial; atalhos logo acima do campo.
         self.greeting_kicker.setGeometry(left,target.bottom()+12,available,22)
         self.greeting_title.setGeometry(left,target.bottom()+36,available,36)
-        self.quick_bar.setGeometry(left,composer_y-56,available,40)
+        self.quick_bar.setGeometry(left,composer_y-80,available,40)
         # Legenda: a última resposta logo abaixo da orbe, sem passar por cima do campo.
         caption_width=min(640,available)
         caption_height=128 if self.compact else 152
@@ -1092,8 +1149,13 @@ class Dashboard(QWidget):
         self.last_response.setFixedHeight(caption_height-56);self.last_response.setStyleSheet('font-size:14px;')
         self.history_link.setText('Ver conversa completa' if caption_width>=560 else 'Ver tudo')
         below=caption_y+caption_height if self._response else target.bottom()+80
-        self._quick_room=not self.compact and composer_y-56>=below+8
+        self._quick_room=not self.compact and composer_y-80>=below+8
         self.compact_bar.setGeometry(left,composer_y-60,available,52)
+        pending=self.compact and self._proposal is not None and self.window._pending_plan is None
+        if pending:
+            self.compact_wait.text.setText(self._proposal.preview.strip().splitlines()[0] if self._proposal.preview.strip() else 'Proposta pendente')
+            self.compact_wait.setGeometry(left,composer_y-112,available,46);self.compact_wait.raise_()
+        self.compact_wait.setVisible(pending)
         self._sync_home_copy()
         for widget in (self.glance,self.response_preview,self.greeting_kicker,self.greeting_title,self.quick_bar,self.compact_bar):widget.raise_()
         self._place_badges()
@@ -1183,12 +1245,20 @@ class Dashboard(QWidget):
             now=self.window._orchestrator._calendar_now()
             if day==now.date():
                 self.glance.render_calendar(result,now)
+                self.day_card.render_agenda(result.get('items',[]) if result.get('state')=='ready' else [],
+                    message=result.get('message') or 'Nenhum compromisso hoje.')
                 self.set_badge('calendar',len(result.get('items',[])) if result.get('state')=='ready' else 0)
         for listing,day_label,compact in self.calendar_lists:
             # O cartão inicial sempre identifica a data selecionada.
             day_label.setText(day.strftime('%d/%m/%Y'))
             listing.clear()
+            now=self.window._orchestrator._calendar_now();today=day==now.date();current=now.strftime('%H:%M');marked=False
             for row in result.get('items',[])[:4 if compact else None]:
+                past=today and re.match(r'^\d{2}:\d{2}$',str(row.get('time',''))) is not None and str(row['time'])<current
+                if today and not compact and not past and not marked:
+                    marker=QListWidgetItem('AGORA '+current);marker.setData(Qt.UserRole,{'now':True,'time':current})
+                    marker.setFlags(Qt.NoItemFlags);listing.addItem(marker);marked=True
+                row=dict(row,past=past)
                 item=QListWidgetItem(row['time']+'  '+row['title']);item.setData(Qt.UserRole,row)
                 item.setToolTip(row['time']+' · '+row['title']);listing.addItem(item)
             if not result.get('items'):
@@ -1208,6 +1278,8 @@ class Dashboard(QWidget):
             self.activity_buttons['tasks'].setText('Tarefas · '+(str(pending) if result.get('state')=='ready' else '—'))
             if hasattr(self,'glance'):
                 self.glance.render_tasks(result,pending)
+                rows=list(self.task_rows['saved'])+[dict(title=r['title'],state='completed' if r['completed'] else 'pending',due=None) for r in self.task_rows['temporary']]
+                self.day_card.render_tasks(rows,today=date.today(),message=result.get('message') or 'Nenhuma tarefa pendente.')
                 self.set_badge('tasks',pending if result.get('state')=='ready' else 0)
         for tabs,lists,compact in self.task_tabs:
             for key,listing in zip(('saved','temporary'),lists):
@@ -1278,6 +1350,29 @@ class Dashboard(QWidget):
         else:
             self.action('prepare_task_state',{'id':row['id'],'state':'pending' if row['state']=='completed' else 'completed'})
 
+    def set_game_palette(self,on):
+        """Modo de jogo: troca ciano por vermelho em todo o painel; o símbolo mantém as cores dele."""
+        GAME['on']=bool(on)
+        for widget in [self,*self.findChildren(QWidget)]:
+            sheet=widget.styleSheet()
+            if sheet:
+                swapped=game_palette(sheet,on)
+                if swapped!=sheet:widget.setStyleSheet(swapped)
+        self.update()
+        for widget in self.findChildren(QWidget):widget.update()
+
+    def _sync_confirm_card(self,free):
+        """O pedido pendente também fica na coluna direita, em âmbar (spec HUD)."""
+        w=self.window;card=self.confirm_card
+        if self._proposal is not None and w._pending_plan is None:
+            card.show_pending(self._proposal.preview.strip().splitlines()[0] if self._proposal.preview.strip() else 'Proposta pendente')
+            card.confirm.setVisible(True);card.cancel.setVisible(True)
+            card.confirm.setEnabled(free);card.cancel.setEnabled(free)
+        elif w._pending_plan is not None:
+            card.show_pending('Confirmação necessária: veja o pedido no centro da tela.')
+            card.confirm.setVisible(False);card.cancel.setVisible(False)
+        elif not card.isHidden():card.clear()
+
     def approve_proposal(self):
         if self._proposal:
             self.action('approve',{'id':self._proposal.id,'digest':self._proposal.digest})
@@ -1314,13 +1409,15 @@ class Dashboard(QWidget):
             self.proposal_text.setPlainText(self._proposal.preview)
         free = (not w._processing or self._turn_awaits_approval()) and self.action_worker is None
         self.approve.setEnabled(free); self.discard.setEnabled(free)
+        if hasattr(self,'confirm_card'):self._sync_confirm_card(free)
         health=self.service_health()
         text=p.label
         if p.state=='idle' and not health['ai']:text='Pronto · IA desativada'
         self.status.setText(text);self.status.setToolTip(health['summary']);self.state_light.setToolTip(health['summary'])
+        if hasattr(self,'state_line'):self.state_line.setText(text.upper())
         self.state_light.setAccessibleDescription(text+'. '+health['summary'].replace('\n','. '))
         pigment=('#FCA5A5' if p.state in {'error','uncertain'} else '#FCD34D' if p.confirmation
-                 else '#B5B1C5' if p.state=='idle' and not health['ai'] else '#A78BFA')
+                 else '#9fb7c7' if p.state=='idle' and not health['ai'] else '#3fd8ff')
         self._render_health(health)
         self._tidy_session_controls()
         self.state_light.setStyleSheet('color:'+pigment+';font-size:14px;')
@@ -1373,6 +1470,9 @@ class Dashboard(QWidget):
     HEALTH_COLORS={'ok':COLORS['success'],'warn':COLORS['amber'],'error':COLORS['danger'],'off':COLORS['faint']}
 
     def _render_health(self,health):
+        shown={k:v for k,v in health['levels'].items() if v!='hidden'}
+        for card in ('system_card','diagnostic_card'):
+            if hasattr(self,card):getattr(self,card).set_health(shown)
         for key,(dot,title) in self.health_dots.items():
             level=health['levels'][key]
             dot.setVisible(level!='hidden')
@@ -1405,7 +1505,7 @@ class Dashboard(QWidget):
         self._badge_counts[key]=count;self._place_badges()
         if key in getattr(self,'compact_shortcuts',{}):
             shortcut,title=self.compact_shortcuts[key]
-            shortcut.setText(f'{count}  {title}' if count else title)
+            shortcut.setText(f'{title}  {count}' if count else title)
 
     def _place_badges(self):
         if not hasattr(self,'nav_badges'):return
@@ -1433,6 +1533,9 @@ class Dashboard(QWidget):
         self.presentation.interaction = {'responding':'idle','success':'idle','cancelled':'idle'}.get(state,state)
 
     def response(self, sender, text):
+        if hasattr(self,'live_chat'):self.live_chat.add(sender,text)
+        self._messages=getattr(self,'_messages',0)+1
+        if hasattr(self,'message_count'):self.message_count.setText(f'{self._messages} mensage'+('m' if self._messages==1 else 'ns'))
         if sender!='Você':
             self._response = text; self.presentation.last_response = text
             # Identificadores técnicos continuam no histórico completo.
@@ -1460,6 +1563,7 @@ class Dashboard(QWidget):
     def search_knowledge(self):
         query = self.knowledge_query.text().strip()
         if query:
+            self.recent_queries.add(query)
             self.command('busque nas notas '+query)
 
     def agent_tab(self, index):

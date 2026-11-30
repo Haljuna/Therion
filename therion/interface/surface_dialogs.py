@@ -15,6 +15,7 @@ QLabel[role="title"] {{ font-size:15px; font-weight:600; letter-spacing:3px; col
 QLabel[role="muted"] {{ color:{muted}; }}
 QLabel[role="section"], QLabel[role="rowtitle"] {{ font-size:13px; font-weight:600; letter-spacing:2px; }}
 QLabel[role="notice"] {{ color:{amber}; background:rgba(90,58,26,90); border-left:2px solid {amber}; padding:10px; }}
+QLabel#qt_msgbox_informativelabel {{ color:{amber}; background:rgba(90,58,26,90); border-left:2px solid {amber}; padding:8px 10px; }}
 QFrame[role="card"] {{ background:transparent; border:0; }}
 QFrame[role="card"][selected="true"], QFrame[role="card"][chosen="true"] {{ background:rgba(18,52,69,140); }}
 QPushButton[role="rowtitle"] {{ text-align:left; background:transparent; border:0; padding:2px; font-size:13px; letter-spacing:1px; }}
@@ -64,6 +65,17 @@ class MessageBox(NativeMessageBox):
         box=cls(icon,title,text,buttons,parent)
         if default!=cls.NoButton:box.setDefaultButton(default)
         return cls.StandardButton(box.exec())
+
+    @classmethod
+    def destructive(cls,parent,title,text,*,what,accept='Excluir'):
+        """Pergunta âmbar para apagar ou mudar permissões; repete numa faixa 'Vai apagar: …' o que acontece."""
+        box=cls(cls.Warning,title,text,cls.NoButton,parent);box.setProperty('tone','amber')
+        box.setInformativeText('Vai apagar: '+what)
+        yes=box.addButton(accept,cls.AcceptRole);no=box.addButton('Cancelar',cls.RejectRole);box.setDefaultButton(no)
+        if dashboard_for(parent) is None:
+            NativeMessageBox.exec(box)
+        else:box.exec()
+        return box.clickedButton() is yes
 
     @classmethod
     def information(cls,parent,title,text,buttons=NativeMessageBox.Ok,defaultButton=NativeMessageBox.NoButton):
@@ -187,12 +199,21 @@ class SurfaceHost(QObject):
                 button=dialog.button(standard)
                 if button is not None:button.setText(text)
             if dialog.icon()!=NativeMessageBox.NoIcon:
-                badge=QPixmap(32,32);badge.fill(Qt.transparent)
+                # Selo em hexágono: ? pergunta, ! atenção, i aviso, × erro (tema HUD).
+                import math
+                from PySide6.QtGui import QPolygonF
+                from PySide6.QtCore import QPointF
+                icon_kind=dialog.icon()
+                if not dialog.property('tone'):   # setIconPixmap apaga o tipo; guarda a cor antes
+                    dialog.setProperty('tone','danger' if icon_kind==NativeMessageBox.Critical else 'amber' if icon_kind==NativeMessageBox.Warning else 'accent')
+                color='#ff5a5a' if icon_kind==NativeMessageBox.Critical else '#ff9a3c' if icon_kind==NativeMessageBox.Warning else '#3fd8ff'
+                badge=QPixmap(40,40);badge.fill(Qt.transparent)
                 painter=QPainter(badge);painter.setRenderHint(QPainter.Antialiasing)
-                color='#FCA5A5' if dialog.icon()==NativeMessageBox.Critical else '#FCD34D' if dialog.icon()==NativeMessageBox.Warning else '#C4B5FD'
-                painter.setPen(QPen(QColor(color),1.3));painter.drawEllipse(3,3,26,26)
-                painter.setFont(QFont('Segoe UI',16));painter.drawText(badge.rect(),Qt.AlignCenter,
-                    '?' if dialog.icon()==NativeMessageBox.Question else ('!' if dialog.icon() in (NativeMessageBox.Warning,NativeMessageBox.Critical) else 'i'))
+                hexagon=QPolygonF([QPointF(20+17*math.cos(math.radians(i*60-90)),20+17*math.sin(math.radians(i*60-90))) for i in range(6)])
+                painter.setPen(QPen(QColor(color),1.6));painter.setBrush(QColor(15,26,36,220));painter.drawPolygon(hexagon)
+                font=QFont('Bahnschrift');font.setPixelSize(17);font.setWeight(QFont.DemiBold);painter.setFont(font)
+                painter.drawText(badge.rect(),Qt.AlignCenter,{NativeMessageBox.Question:'?',NativeMessageBox.Warning:'!',
+                    NativeMessageBox.Critical:'×'}.get(icon_kind,'i'))
                 painter.end();dialog.setIconPixmap(badge)
         if isinstance(dialog,NativeInputDialog):
             dialog.setOkButtonText('Confirmar');dialog.setCancelButtonText('Cancelar')
@@ -200,10 +221,11 @@ class SurfaceHost(QObject):
         layer=QWidget(dashboard);layer.setGeometry(dashboard.rect())
         layer.setObjectName('internalModalLayer')
         layer.setAttribute(Qt.WA_StyledBackground)
-        layer.setStyleSheet('#internalModalLayer { background:rgba(9,9,15,85); }')
+        layer.setStyleSheet('#internalModalLayer { background:rgba(10,17,24,170); }')
         scroll=self._embed(dialog)
         panel=ScenePanel('internal-dialog',dialog.windowTitle() or 'Therion',scroll,layer,
                          lambda:layer.rect().adjusted(16,16,-16,-16))
+        panel.setProperty('tone',dialog.property('tone') or 'accent')
         requested=dialog.sizeHint() if compact else dialog.sizeHint().expandedTo(dialog.size())
         width=min(max(480,requested.width()+24),dashboard.width()-32)
         height=min(max(240 if compact else 260,requested.height()+76),dashboard.height()-32)
