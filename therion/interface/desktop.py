@@ -62,6 +62,7 @@ _BG_SECONDARY = "#0e0e0e"
 _BG_INPUT = "#1a1a1a"
 _ACCENT = "#f97316"
 _ACCENT_HOVER = "#fb923c"
+_THERION_LABEL = "#fb923b"   # igual ao laranja no visual clássico; o tema HUD troca por ciano
 _BORDER = "#1f1f1f"
 _TEXT_PRIMARY = "#f5f5f5"
 _TEXT_SECONDARY = "#cfcfcf"
@@ -1893,7 +1894,7 @@ class MainWindow(QMainWindow):
                 'style="margin:8px 0;"><tr>'
                 '<td align="left">'
                 '<span style="'
-                "color:" + _ACCENT_HOVER + ";"
+                "color:" + _THERION_LABEL + ";"
                 "font-size:11px;"
                 "font-weight:bold;"
                 '">Therion</span><br>'

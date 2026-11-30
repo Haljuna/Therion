@@ -9,49 +9,11 @@ from PySide6.QtWidgets import (QFrame,QLabel,QVBoxLayout,QHBoxLayout,QToolButton
     QCheckBox,QWidget,QFileIconProvider,QStyle,QDialog,QLineEdit,QPushButton,
     QScrollArea,QGridLayout,QSizePolicy)
 from shiboken6 import isValid
+from .hud_shape import make_card
 from .surface_dialogs import Dialog as QDialog
 
 
-PANEL_STYLE='''
-QDialog { background:#09090F; color:#F1F0F7; font-family:"Segoe UI"; font-size:13px; }
-QWidget { color:#F1F0F7; font-family:"Segoe UI"; font-size:13px; }
-QLabel { background:transparent; }
-QLabel[role="title"] { font-size:22px; font-weight:600; }
-QLabel[role="muted"] { color:#B5B1C5; }
-QLabel[role="section"] { font-size:14px; font-weight:600; }
-QLabel[role="notice"] { color:#A084E3; padding:10px; background:#14131E; border-radius:8px; }
-QListWidget#navigation { background:transparent; border:none; outline:none; }
-QListWidget#navigation::item { padding:13px 10px; border-radius:7px; margin:3px 0; }
-QListWidget#navigation::item:selected { background:#1C1430; color:#A387E8; }
-QListWidget#navigation::item:hover { background:#14131E; }
-QListWidget#navigation:focus { border:1px solid #4C22B4; border-radius:7px; }
-QFrame[role="card"] { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; }
-QFrame[role="card"][selected="true"],QFrame[role="card"][chosen="true"] { border:1px solid #4C22B4; background:#14131E; }
-QFrame[role="card"]:focus { border:1px solid #6536D9; }
-QPushButton,QToolButton { background:#14131E; border:1px solid #302B3D; border-radius:10px; padding:6px 12px; }
-QPushButton:hover,QToolButton:hover { background:#2C2739; border-color:#666; }
-QPushButton:focus,QToolButton:focus,QLineEdit:focus,QCheckBox:focus { border:1px solid #6536D9; }
-QPushButton[primary="true"] { background:#6536D9; color:#111; border:none; font-weight:600; }
-QPushButton[primary="true"]:hover { background:#7F58DF; }
-QPushButton:disabled,QToolButton:disabled { color:#777; background:#14131E; }
-QPushButton[role="rowtitle"] { text-align:left; background:transparent; border:none; padding:0; font-weight:600; font-size:14px; }
-QPushButton[role="rowtitle"]:focus { border:1px solid #6536D9; }
-QLabel[role="rowtitle"] { font-weight:600; font-size:14px; }
-QToolButton[role="remove"] { background:transparent; border:none; color:#aaa; font-size:17px; padding:2px 9px; }
-QToolButton[role="remove"]:hover { color:#B49EEC; background:#211935; }
-QCheckBox { spacing:7px; background:transparent; padding:3px; }
-QCheckBox::indicator { width:17px; height:17px; border:1px solid #777; border-radius:4px; background:#14131E; }
-QCheckBox::indicator:checked { background:#6536D9; border:1px solid #AA90EA; image:url("__CHECK_ICON__"); }
-QCheckBox::indicator:disabled { border-color:#444; }
-QLineEdit,QTimeEdit,QComboBox { background:#14131E; border:1px solid #373147; border-radius:6px; padding:7px; }
-QScrollArea { background:transparent; border:none; }
-QScrollArea>QWidget>QWidget { background:transparent; }
-QStackedWidget { background:transparent; }
-QScrollBar:vertical { width:9px; background:#09090F; }
-QScrollBar::handle:vertical { background:#444; border-radius:4px; min-height:30px; }
-QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
-QScrollBar::add-page,QScrollBar::sub-page { background:transparent; }
-'''.replace('__CHECK_ICON__',Path(__file__).with_name('autonomy_check.svg').as_posix())
+from .surface_dialogs import SURFACE_STYLE as PANEL_STYLE   # um tema só para janelas e diálogos
 
 
 def label(text='',role=None):
@@ -103,7 +65,7 @@ class ExpandableRow(QFrame):
     selected=Signal(str)
 
     def __init__(self,identifier,title,check_text='',remove=False,parent=None):
-        super().__init__(parent);self.identifier=identifier;self.pinned_details=False;self.setProperty('role','card')
+        super().__init__(parent);self.identifier=identifier;self.pinned_details=False;self.setProperty('role','card');make_card(self)
         self.expandable=bool(check_text or remove)
         self.setProperty('selected',False);self.setFocusPolicy(Qt.StrongFocus if self.expandable else Qt.NoFocus)
         root=QVBoxLayout(self);root.setContentsMargins(14,12,14,12);root.setSpacing(10)
@@ -165,7 +127,7 @@ class BatchReview(QDialog):
         root.addWidget(label('Confira nomes e apelidos. Aberturas continuarão exigindo confirmação.','muted'))
         area,_,column=scroll_column();root.addWidget(area,1);self.fields=[]
         for row in rows:
-            frame=QFrame();frame.setProperty('role','card');box=QVBoxLayout(frame)
+            frame=QFrame();frame.setProperty('role','card');make_card(frame);box=QVBoxLayout(frame)
             name=QLineEdit(row['name']);name.setAccessibleName('Nome do aplicativo')
             aliases=QLineEdit(', '.join(row.get('aliases',())));aliases.setPlaceholderText('Apelidos separados por vírgula')
             aliases.setAccessibleName('Apelidos de '+row['name'])
@@ -212,7 +174,7 @@ class BatchReview(QDialog):
 
 class GalleryTile(QFrame):
     def __init__(self,row,registered,icons,changed):
-        super().__init__();self.row=row;self.setProperty('role','card');self.setProperty('chosen',False)
+        super().__init__();self.row=row;self.setProperty('role','card');make_card(self);self.setProperty('chosen',False)
         self.setMinimumWidth(145);box=QVBoxLayout(self);box.setContentsMargins(12,12,12,12)
         top=QHBoxLayout();box.addLayout(top)
         image=QLabel();image.setFixedSize(40,40);icons.fill(image,row['path'],40);top.addWidget(image);top.addStretch()

@@ -646,14 +646,13 @@ def test_sections_open_side_by_side_and_close_on_second_click(window):
     d=window._dashboard;settle(lambda:not d.workers)
     d.navigate(1);d.navigate(2);d.navigate(3);QApplication.processEvents()
     chat,agenda,tasks=(d.workspace.panels[k] for k in ('conversations','calendar','tasks'))
-    assert d.workspace.visible_keys()==['conversations','calendar','tasks']
-    # O primeiro fica junto da barra; cada novo abre à esquerda, sem sobrepor.
-    assert tasks.geometry().right()<agenda.geometry().left() and agenda.geometry().right()<chat.geometry().left()
-    assert all(d.nav_buttons[i].property('windowOpen') for i in (1,2,3))
+    # Tema HUD: no máximo 2 janelas; a 3ª recolhe a mais antiga. A mais nova abre à esquerda, sem sobrepor.
+    assert d.workspace.visible_keys()==['calendar','tasks'] and chat.window_state=='minimized'
+    assert tasks.geometry().right()<agenda.geometry().left()
+    assert all(d.nav_buttons[i].property('windowOpen') for i in (2,3))
     d.navigate(2);QApplication.processEvents()
     assert agenda.isHidden() and agenda.window_state=='closed' and not d.nav_buttons[2].property('windowOpen')
-    assert d.workspace.visible_keys()==['conversations','tasks']
-    assert tasks.geometry().right()<chat.geometry().left()
-    d.navigate(1);d.navigate(3);assert d.workspace.visible_keys()==[]
+    assert d.workspace.visible_keys()==['tasks']
+    d.navigate(3);assert d.workspace.visible_keys()==[]
     d.navigate(2);assert d.workspace.visible_keys()==['calendar'] and agenda.geometry()==d.panel_opening_rect()
 

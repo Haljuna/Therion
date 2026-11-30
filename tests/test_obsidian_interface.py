@@ -27,7 +27,7 @@ def test_normal_text_palette_meets_wcag_aa(foreground,background):
 def test_history_theme_keeps_message_literals_and_markup_escaped():
     message='<span style="color:#fb923c;font-size:13px;">color:#fb923c &lt;script&gt;</span>'
     result=history_html(message)
-    assert 'style="color:#C4B5FD;font-size:14px;"' in result
+    assert 'style="color:#ffd25a;font-size:14px;"' in result
     assert '>color:#fb923c &lt;script&gt;</span>' in result
 
 @pytest.mark.parametrize('size,expanded',[((1440,900),True),((1199,800),False),((1024,768),False),((960,640),False)])

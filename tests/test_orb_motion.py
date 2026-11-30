@@ -143,3 +143,30 @@ def test_amber_cancels_game_red():
 def test_reduced_motion_applies_game_mode_at_once():
     m = OrbMotion(); m.set_game(True); m.advance(0., reduced=True)
     assert m.game == 1.
+
+
+# Tema HUD: aguardando você = brilho âmbar que respira (modelo-a-v3-orbe-atual.html).
+def test_aguardando_vira_ambar_e_respira():
+    m = OrbMotion(); m.set_visual('awaiting_confirmation'); run(m, 2)
+    assert m.wait > .95 and m.frame_state().amber > .95
+    values = []
+    for _ in range(300):
+        m.advance(1/60); values.append(m.breath)
+    assert .64 < min(values) < .7 and 1.3 < max(values) < 1.36
+
+
+def test_ambar_da_espera_ganha_do_vermelho_do_jogo():
+    m = OrbMotion(); m.set_game(True); m.set_visual('clarification'); run(m, 4)
+    assert m.red < .05
+
+
+def test_espera_some_ao_sair_e_nao_respira_no_reduzido():
+    m = OrbMotion(); m.set_visual('awaiting_confirmation'); run(m, 2); m.set_visual('idle'); run(m, 3)
+    assert m.wait < .02 and abs(m.breath-1.) < .02
+    m.set_visual('clarification'); m.advance(1/60, reduced=True); assert m.breath == 1.
+
+
+def test_espera_desacelera_o_giro():
+    m = OrbMotion(); m.set_visual('awaiting_confirmation'); run(m, 2)
+    start = m.frame_spin; run(m, 4)
+    assert m.frame_spin-start < .2   # sem a espera seriam .15 rad/s × 4 s = .6

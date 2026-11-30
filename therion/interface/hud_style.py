@@ -9,6 +9,8 @@ AMBER = (255, 180, 90)
 GAME_RED = (255, 60, 55)     # modo de jogo: arcos e nome do estado
 GAME_CORE = (200, 40, 70)    # modo de jogo: brilho atrás da esfera
 GAME_LABEL = 'MODO DE JOGO'
+WAIT_CORE = (210, 130, 50)   # aguardando você: brilho âmbar escuro atrás da esfera
+WAIT_STATES = ('awaiting_confirmation', 'clarification')
 
 
 @dataclass(frozen=True)

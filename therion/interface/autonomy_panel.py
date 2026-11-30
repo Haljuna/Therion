@@ -12,6 +12,7 @@ from therion.autonomy.integration import implementation_version
 from therion.autonomy.windows import StartupShortcut
 from therion.interface.autonomy_widgets import (PANEL_STYLE,IconCache,ExpandableRow,
     ApplicationGallery,BatchReview,label,button,scroll_column)
+from .hud_shape import make_card
 from .surface_dialogs import Dialog as QDialog, MessageBox as QMessageBox, InputDialog as QInputDialog, FileDialog as QFileDialog
 
 
@@ -96,12 +97,12 @@ class AutonomyPanel(QDialog):
     def _memory_page(self):
         root,_=self._page('Memória técnica','Procedimentos comprovados, guardados como rascunhos para revisão.')
         area,self.memory_content,self.memory_column=scroll_column();root.addWidget(area,1)
-        destination=QFrame();destination.setProperty('role','card');box=QVBoxLayout(destination)
+        destination=QFrame();destination.setProperty('role','card');make_card(destination);box=QVBoxLayout(destination)
         line=QHBoxLayout();line.addWidget(label('Destino dos rascunhos','section'),1)
         line.addWidget(button('Alterar',self.memory_destination));box.addLayout(line)
         self.destination=label('Nenhum destino selecionado.','muted');self.destination.setTextInteractionFlags(Qt.TextSelectableByMouse)
         box.addWidget(self.destination);self.memory_column.addWidget(destination)
-        automatic=QFrame();automatic.setProperty('role','card');box=QVBoxLayout(automatic)
+        automatic=QFrame();automatic.setProperty('role','card');make_card(automatic);box=QVBoxLayout(automatic)
         self.memory_check=QCheckBox('Guardar procedimentos técnicos automaticamente')
         self.memory_check.toggled.connect(self.toggle_memory);box.addWidget(self.memory_check)
         self.memory_state=label('', 'muted');box.addWidget(self.memory_state);self.memory_column.addWidget(automatic)
@@ -113,7 +114,7 @@ class AutonomyPanel(QDialog):
         actions=QHBoxLayout();root.addLayout(actions)
         actions.addWidget(button('Revisar incidente selecionado',self.review_incident));actions.addStretch()
         self.evidence=QListWidget();self.evidence.setAccessibleName('Histórico de execuções');root.addWidget(self.evidence,1)
-        startup=QFrame();startup.setProperty('role','card');box=QVBoxLayout(startup)
+        startup=QFrame();startup.setProperty('role','card');make_card(startup);box=QVBoxLayout(startup)
         box.addWidget(label('Inicialização com Windows','section'))
         box.addWidget(label('Inicia na bandeja, sem ligar o microfone automaticamente.','muted'))
         controls=QHBoxLayout();box.addLayout(controls)

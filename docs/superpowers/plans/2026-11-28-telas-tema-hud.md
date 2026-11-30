@@ -36,7 +36,7 @@
 
 ---
 
-### Tarefa 1: Tokens e QSS do tema
+### Task 1: Tokens e QSS do tema
 
 **Arquivos:**
 - Modificar: `therion/interface/design_system.py` (`COLORS`, `COMPONENT_STYLE`, `PANEL_STYLE`, `_HISTORY_COLORS`)
@@ -76,7 +76,7 @@ def test_historico_voce_amarelo_therion_ciano():
 - [ ] **Passo 4:** rodar o teste novo e a suíte de interface. Esperado: PASS. Se algum teste antigo conferir uma cor roxa literal, atualize só a cor, nunca o que ele protege.
 - [ ] **Passo 5:** conferência visual nos 3 tamanhos (ainda com cantos arredondados nos quadros; isso é a Tarefa 2) e commit `Tema HUD: cores e QSS`.
 
-### Tarefa 2: Quadro HUD (cantos cortados e traço ciano)
+### Task 2: Quadro HUD (cantos cortados e traço ciano)
 
 **Arquivos:**
 - Criar: `therion/interface/hud_shape.py`
@@ -114,7 +114,7 @@ def test_janela_hud_tem_canto_vazio_e_traco_ciano(window):
 - [ ] **Passo 4:** rodar o teste e a suíte de interface.
 - [ ] **Passo 5:** conferência visual e commit `Tema HUD: quadro com cantos cortados`.
 
-### Tarefa 3: Regras de arrumação da cena
+### Task 3: Regras de arrumação da cena
 
 **Arquivos:**
 - Modificar: `therion/interface/workspace.py` (`SceneWorkspace.register`, `open`, `reflow`)
@@ -157,7 +157,7 @@ def test_confirmacao_fica_por_cima_de_duas_largas(window):
 - [ ] **Passo 4:** rodar o teste e a suíte de interface. Atenção aos testes de `test_autonomy_transient_windows.py`, que hoje abrem mais de 2 janelas: ajuste a expectativa para as 2 mais recentes.
 - [ ] **Passo 5:** conferência visual e commit `Cena: no máximo 2 janelas e orbe que encolhe`.
 
-### Tarefa 4: Estrutura do painel (cabeçalho, menu, coluna direita, chat embaixo)
+### Task 4: Estrutura do painel (cabeçalho, menu, coluna direita, chat embaixo)
 
 **Arquivos:**
 - Criar: `therion/interface/hud_logo.py`
@@ -217,7 +217,7 @@ def test_960x640_nada_fora_da_tela(window):
 - [ ] **Passo 4:** rodar o teste e a suíte de interface.
 - [ ] **Passo 5:** conferência visual nos 3 tamanhos e commit `Painel HUD: menu, coluna direita e chat com mutar`.
 
-### Tarefa 5: Faixa de confirmação âmbar na cena
+### Task 5: Faixa de confirmação âmbar na cena
 
 **Arquivos:** modificar `therion/interface/dashboard.py` (`proposal_bar`, `confirm_slot`, `_arrange_confirmations`); teste em `tests/test_tema_hud.py`.
 
@@ -234,7 +234,7 @@ def test_proposta_usa_o_quadro_ambar_e_o_cartao_da_coluna(window):
 
 - [ ] **Passo 2:** FAIL. **Passo 3:** `proposal_bar` vira `HudFrame(tone='amber')`, e o `ConfirmCard` repete o pedido com os botões Confirmar e Cancelar ligados aos mesmos `approve_proposal` e `discard_proposal`. **Passo 4:** PASS, e a suíte também. **Passo 5:** commit `Confirmação no quadro âmbar`.
 
-### Tarefa 6: Orbe âmbar que respira quando aguarda o Marcus
+### Task 6: Orbe âmbar que respira quando aguarda o Marcus
 
 **Arquivos:**
 - Modificar: `therion/interface/hud_style.py` (`WAIT_CORE`)
@@ -277,7 +277,7 @@ def test_reduzido_nao_respira():
 - [ ] **Passo 4:** PASS e `tests/test_orb_renderer.py` inteiro. Medir FPS com o app aberto no estado aguardando (o contador existente ou `QElapsedTimer` no `paintGL`): 60 FPS em 1920×1080.
 - [ ] **Passo 5:** commit `Orbe: âmbar que respira ao aguardar`.
 
-### Tarefa 7: Lote 1 — Conversas, Agenda e Tarefas
+### Task 7: Lote 1 — Conversas, Agenda e Tarefas
 
 **Arquivos:** modificar `therion/interface/dashboard.py` (as páginas registradas como `conversation`, `calendar` e `tasks`, além de `render_calendar`, `render_tasks` e `search_history`); teste em `tests/test_tema_hud.py`.
 
@@ -309,7 +309,7 @@ def test_tarefas_aba_da_conversa_avisa_que_e_temporaria(window):
   - Tarefas: "Nova tarefa"; abas Salvas e Da conversa; prazo em etiqueta, âmbar quando é hoje; concluída riscada.
 - [ ] **Passo 4:** PASS e suíte. **Passo 5:** conferência visual de cada página contra o protótipo e commit `Lote 1: Conversas, Agenda e Tarefas`.
 
-### Tarefa 8: Lote 1 — E-mails, Conhecimento e Configurações
+### Task 8: Lote 1 — E-mails, Conhecimento e Configurações
 
 **Arquivos:** modificar `therion/interface/mailbox_panel.py` e `therion/interface/dashboard.py` (páginas `knowledge` e `settings`, `search_knowledge`, `_render_health`); teste em `tests/test_tema_hud.py`.
 
@@ -338,7 +338,7 @@ def test_diagnostico_mostra_os_pontos_de_saude(window):
   - Configurações: menu interno com Ferramentas (cartões Capacidades, Autonomia, Propostas pendentes, Procedimentos e Detalhes da tarefa), Aparência, Voz e modelo, Integrações e Diagnóstico.
 - [ ] **Passo 4:** PASS e suíte. **Passo 5:** conferência visual e commit `Lote 1: E-mails, Conhecimento e Configurações`.
 
-### Tarefa 9: Lote 2 — Capacidades, Autonomia, Procedimentos e janelas internas
+### Task 9: Lote 2 — Capacidades, Autonomia, Procedimentos e janelas internas
 
 **Arquivos:** modificar `therion/interface/agent_panel.py`, `therion/interface/autonomy_panel.py`, `therion/interface/autonomy_widgets.py` e `therion/interface/procedure_panel.py`; teste em `tests/test_tema_hud.py`.
 
@@ -380,7 +380,7 @@ def test_janela_interna_abre_ao_lado_da_autonomia(window):
   - As janelas internas usam `register(..., beside='autonomy')`.
 - [ ] **Passo 4:** PASS e suíte (`test_autonomy_*` e `test_agent_panel.py`). **Passo 5:** conferência visual e commit `Lote 2: Capacidades, Autonomia e Procedimentos`.
 
-### Tarefa 10: Lote 3 — Diálogos HUD
+### Task 10: Lote 3 — Diálogos HUD
 
 **Arquivos:** modificar `therion/interface/surface_dialogs.py` (`Dialog`, `MessageBox`, `FileDialog`); teste em `tests/test_surface_dialogs.py`.
 
@@ -410,7 +410,7 @@ def test_esc_e_clique_fora_valem_cancelar(window): ...
 - [ ] **Passo 3:** o diálogo vira `HudFrame` no centro, com fundo escurecido e selo em hexágono (`?`, `!`, `i`, `×`, `▤`). O botão principal fica à direita. `FileDialog` usa o mesmo quadro, com o campo do caminho e a árvore de pastas.
 - [ ] **Passo 4:** PASS e o `test_surface_dialogs.py` inteiro. **Passo 5:** conferência visual com `?dialogo=` ao lado e commit `Lote 3: diálogos HUD`.
 
-### Tarefa 11: Lote 3 — Carregamento e Saúde do PC
+### Task 11: Lote 3 — Carregamento e Saúde do PC
 
 **Arquivos:** modificar `therion/interface/launcher.py` (`Splash`, `StepBar`) e `therion/interface/mini_orb.py` (`_Panel`); teste em `tests/test_mini_orb.py` e `tests/test_tema_hud.py`.
 
@@ -445,7 +445,7 @@ def test_carregamento_tem_4_etapas_com_tempo(app):
   - Carregamento: `Splash` mostra a orbe, `LogoMark` + THERION, a frase, as 4 barras com o tempo de cada etapa e o tempo total.
 - [ ] **Passo 4:** PASS, `test_mini_orb*.py` e o launcher abrindo de verdade (`Iniciar Therion.cmd`). **Passo 5:** conferência visual com `?tela=carregando|mini` e commit `Lote 3: carregamento e Saúde do PC`.
 
-### Tarefa 12: Lote 3 — Modo compacto, modo de jogo e ícones
+### Task 12: Lote 3 — Modo compacto, modo de jogo e ícones
 
 **Arquivos:**
 - Modificar: `therion/interface/dashboard.py` (`set_compact`, `sync_compact`)
@@ -482,7 +482,7 @@ def test_icone_tem_os_tamanhos():
   - Ícones: rodar `scripts\gerar_icones.py` e conferir na barra de tarefas e na bandeja.
 - [ ] **Passo 4:** PASS e a suíte de interface inteira. **Passo 5:** conferência visual com `?tela=compacto|jogo|icones` e commit `Lote 3: compacto, jogo e ícones`.
 
-### Tarefa 13: Conferência final
+### Task 13: Conferência final
 
 - [ ] Rodar a suíte inteira: `.venv\Scripts\python.exe scripts\test-v4.py tests -q`. Esperado: tudo passa, ou só as falhas que já existiam antes do ramo (comparar com `git stash` no `orbe-modo-jogo`).
 - [ ] Abrir o app real e passar por todas as telas nos 3 tamanhos, mais o compacto e o jogo, no segundo monitor. Medir a orbe em 60 FPS com 0, 1 e 2 janelas abertas.

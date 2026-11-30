@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QVBoxLayout
     QTabWidget, QComboBox, QCheckBox, QScrollArea, QSizePolicy, QInputDialog,
     QFormLayout, QSpinBox, QMessageBox, QFileDialog, QToolButton, QGroupBox, QGridLayout)
 from therion.agent.contracts import CancellationToken, ToolResult
+from .hud_shape import make_card
 from .constellation import Constellation
 from .dashboard_data import DashboardSource
 from .presentation import Presentation, QualityController, normalized_level, WorkspacePresentation
-from .design_system import COMPONENT_STYLE, history_html, COLORS
+from .design_system import COMPONENT_STYLE, history_html, COLORS, qss
 from .voice_meter import VoiceMeter
 from .workspace import SceneWorkspace
 from .singularity_chrome import OrbShortcut, GlyphSkin, AgendaDelegate, TaskDelegate
@@ -32,22 +33,22 @@ SECTION_KEYS=('', 'conversations','calendar','tasks','knowledge','tools','settin
 SECTION_TITLES=('Início','Conversas','Agenda','Tarefas','Conhecimento','Ferramentas','Configurações')
 
 
-STYLE = """
-QFrame#card { background:transparent; border:0; }
-QLabel#heading { font-size:22px; font-weight:600; }
-QToolButton#activityLauncher { padding:6px; }
-QFrame#statusPill { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; }
-QLabel#healthDot { color:#B5B1C5; font-size:12px; }
-QLabel#navBadge { background:#282036; color:#C4B5FD; border-radius:9px; font-size:11px; font-weight:600; }
-QLabel#greetingKicker { color:#C4B5FD; font-size:11px; letter-spacing:3px; }
-QLabel#greetingTitle { color:#F1F0F7; font-size:22px; font-weight:600; }
-QPushButton#quickAction { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; color:#E5E1F0; font-size:13px; padding:8px 16px; }
-QPushButton#quickAction:hover { border-color:#A78BFA; background:rgba(98,80,128,60); }
-QPushButton#quickAction:disabled { color:#8E8A9C; }
-QPushButton#composerAction { background:#211D30; border:1px solid #443B58; border-radius:10px; color:#DDD6FE; font-size:12px; padding:0 12px; min-height:32px; }
-QPushButton#composerAction:hover { border-color:#A78BFA; }
-QPushButton#composerStop { background:#3A1F2A; border:1px solid #7F3B4F; border-radius:10px; color:#FECDD3; font-size:12px; padding:0 12px; min-height:32px; }
-"""
+STYLE = qss("""
+QFrame#card {{ background:transparent; border:0; }}
+QLabel#heading {{ font-size:18px; font-weight:600; letter-spacing:3px; }}
+QToolButton#activityLauncher {{ padding:6px; }}
+QFrame#statusPill {{ background:rgba(15,26,36,200); border:1px solid {line}; }}
+QLabel#healthDot {{ color:{muted}; font-size:12px; }}
+QLabel#navBadge {{ background:{sel}; color:{accent}; font-family:{mono}; font-size:11px; font-weight:600; }}
+QLabel#greetingKicker {{ color:{accent}; font-size:11px; letter-spacing:3px; }}
+QLabel#greetingTitle {{ color:{text}; font-size:20px; font-weight:600; letter-spacing:2px; }}
+QPushButton#quickAction {{ background:rgba(15,26,36,200); border:1px solid {line}; color:{text}; font-size:13px; padding:8px 16px; }}
+QPushButton#quickAction:hover {{ border-color:{accent}; background:{sel}; }}
+QPushButton#quickAction:disabled {{ color:{faint}; }}
+QPushButton#composerAction {{ background:{hover}; border:1px solid {line}; color:{accent}; font-size:12px; padding:0 12px; min-height:32px; letter-spacing:2px; }}
+QPushButton#composerAction:hover {{ border-color:{accent}; }}
+QPushButton#composerStop {{ background:{dangerDim}; border:1px solid {danger}; color:{danger}; font-size:12px; padding:0 12px; min-height:32px; }}
+""")
 
 def greeting_for(moment):
     """Período pelo relógio local verificado; madrugada conta como noite."""
@@ -148,7 +149,7 @@ class GlanceCard(QPushButton):
     """Resumo de leitura na tela inicial; o clique só abre a janela correspondente."""
     def __init__(self,title,icon_index,callback,parent=None):
         super().__init__(parent)
-        self.setObjectName('glanceCard');self.setCursor(Qt.PointingHandCursor)
+        self.setObjectName('glanceCard');self.setCursor(Qt.PointingHandCursor);make_card(self)
         self.setMinimumHeight(64);self.setAccessibleName('Abrir '+title)
         # Linha do painel único: ícone em quadro tingido, rótulo e detalhe, número grande à direita.
         row=QHBoxLayout(self);row.setContentsMargins(10,10,12,10);row.setSpacing(12)
@@ -186,9 +187,9 @@ class HomeGlance(QFrame):
     QFrame#homeGlance { background:transparent; border:0; }
     QFrame#glancePanel { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; }
     QFrame#glanceDivider { background:rgba(255,255,255,20); border:0; }
-    QPushButton#glanceCard { background:transparent; border:0; border-radius:10px; padding:0; text-align:left; }
-    QPushButton#glanceCard:hover { background:rgba(98,80,128,60); }
-    QPushButton#glanceCard:focus { border:2px solid #C4B5FD; }
+    QPushButton#glanceCard { background:transparent; border:0; padding:0; text-align:left; }
+    QPushButton#glanceCard:hover { background:rgba(18,52,69,120); }
+    QPushButton#glanceCard:focus { border:1px solid #3fd8ff; }
     QLabel#glanceIcon { background:rgba(196,181,253,38); border-radius:10px; }
     QLabel#glanceTitle { color:rgba(241,240,247,153); font-size:11px; letter-spacing:1px; }
     QLabel#glanceValue { color:#F1F0F7; font-size:18px; font-weight:600; }
@@ -537,7 +538,7 @@ class Dashboard(QWidget):
         self.glance=HomeGlance(self);self.mailbox.previews.append(_MailGlanceFeed(self.glance));self.glance.hide()
         mail_scroll=QScrollArea();mail_scroll.setWidgetResizable(True);mail_scroll.setFrameShape(QFrame.NoFrame)
         mail_scroll.setWidget(self.mailbox)
-        self.workspace.register('mail','E-mails',mail_scroll,QSize(1100,720))
+        self.workspace.register('mail','E-mails',mail_scroll,QSize(1100,720),wide=True)
         self.activity_dock=QWidget(self)
         dock=QVBoxLayout(self.activity_dock); dock.setContentsMargins(0,0,0,0); dock.setSpacing(12)
         self.activity_buttons={}
@@ -678,7 +679,7 @@ class Dashboard(QWidget):
         self._arrange_scene()
 
     def calendar_card(self, compact=False):
-        card = QFrame(); card.setObjectName('card'); layout = QVBoxLayout(card); layout.setContentsMargins(16,16,16,16)
+        card = make_card(QFrame()); card.setObjectName('card'); layout = QVBoxLayout(card); layout.setContentsMargins(16,16,16,16)
         row = QHBoxLayout(); row.addStretch()
         if compact:
             row.insertWidget(0,label('Agenda'))
@@ -693,7 +694,7 @@ class Dashboard(QWidget):
         return card
 
     def tasks_card(self, compact=False):
-        card = QFrame(); card.setObjectName('card'); layout = QVBoxLayout(card); layout.setContentsMargins(16,16,16,16)
+        card = make_card(QFrame()); card.setObjectName('card'); layout = QVBoxLayout(card); layout.setContentsMargins(16,16,16,16)
         row = QHBoxLayout(); row.addWidget(label('Tarefas' if compact else 'Suas atividades','muted')); row.addStretch()
         if compact:
             link=button('Ver tudo',lambda:self.navigate(3)); link.setObjectName('textLink'); row.addWidget(link)
@@ -946,7 +947,7 @@ class Dashboard(QWidget):
         self.workspace.preferred['calendar']=QSize(round(max(390,min(540,self.width()*.27))),round(compact_height)) if compact else QSize(500,520)
         self.workspace.anchors['calendar']='bottom-right' if compact else 'top'
         today=self.window._orchestrator._calendar_now().date()
-        self.workspace.panels['calendar'].title_bar.label.setText(('Agenda de hoje' if self.day==today else 'Agenda · '+self.day.strftime('%d/%m')) if compact else 'Agenda')
+        self.workspace.panels['calendar'].title_bar.label.setText((('Agenda de hoje' if self.day==today else 'Agenda · '+self.day.strftime('%d/%m')) if compact else 'Agenda').upper())
         self.calendar_page_layout.setContentsMargins(12,4,12,8) if compact else self.calendar_page_layout.setContentsMargins(24,20,24,20)
 
     def open_search(self):
@@ -986,11 +987,24 @@ class Dashboard(QWidget):
         width=min(width,max(300,right-24))
         return QRect(right-width,72,width,max(240,self.height()-72-24))
 
+    ORB_SCALE={'none':1.,'single':.78,'wide':.16}
+
+    def orb_scale(self):
+        """Tamanho da orbe (single) ou brilho dela atrás das janelas (wide), pela regra da spec HUD."""
+        return self.ORB_SCALE[self.workspace.layout_mode()]
+
+    def wide_rect(self):
+        """Centro inteiro para janela larga ou duas janelas: acima do campo de digitar."""
+        area=self.workspace_rect()
+        composer=getattr(self,'composer',None)
+        bottom=composer.y()-12 if composer is not None and composer.y()>area.top()+300 else area.bottom()-140
+        return QRect(area.left()+16,72,area.width()-24,max(240,bottom-72))
+
     def center_region(self):
         # Entre a borda esquerda e a barra (ou a gaveta aberta): orbe, legenda e campo ficam centrados aí.
         right=self.width()-self._rail()-24
         workspace=getattr(self,'workspace',None)
-        if workspace is not None and workspace.visible_keys() and not self.compact:
+        if workspace is not None and workspace.layout_mode()=='single' and not self.compact:
             right=min(right,min(self._panel_left(workspace.panels[key]) for key in workspace.visible_keys())-24)
         return 24,max(200,right-24)
 
@@ -1034,14 +1048,16 @@ class Dashboard(QWidget):
         left,region=self.center_region()
         side=max(160,min(round(self.height()*.46),region-48))
         if self.compact:side=max(140,min(round(self.height()*.33),region-40))
-        if opened and region<220:
+        mode=self.workspace.layout_mode()
+        if mode=='single' and not self.compact:side=max(140,round(side*self.ORB_SCALE['single']))
+        if mode=='single' and region<220:
             brand=self.brand_label.mapTo(self,QPoint(self.brand_label.width(),0)).x()
             target=QRect(max(left,brand+12),4,48,48)   # sem espaço ao lado da gaveta: orbe pequena depois do nome
         else:
             target=QRect(left+(region-side)//2,64 if self.compact else 88,side,side)
         anchor=self.hero_container.mapFrom(self,target.topLeft())
         self.hero_space.setGeometry(QRect(anchor,target.size()))
-        attention=.45 if opened else 1.
+        attention=self.ORB_SCALE['wide'] if mode=='wide' else 1.
         self.workspace_presentation=WorkspacePresentation(self.workspace.order[-1] if self.workspace.order else '',tuple(opened),tuple(target.getRect()),attention)
         self.constellation.set_attention(attention)
         if self.reduced.isChecked():
@@ -1354,7 +1370,7 @@ class Dashboard(QWidget):
         words=dict(ai=lines[0],voice=lines[1],stt=lines[2],mail=lines[4])
         return dict(ai=ai,tts=tts,summary='\n'.join(lines),levels=levels,words=words)
 
-    HEALTH_COLORS={'ok':'#86EFAC','warn':'#FCD34D','error':'#FCA5A5','off':'#6E6A80'}
+    HEALTH_COLORS={'ok':COLORS['success'],'warn':COLORS['amber'],'error':COLORS['danger'],'off':COLORS['faint']}
 
     def _render_health(self,health):
         for key,(dot,title) in self.health_dots.items():
