@@ -144,7 +144,7 @@ def nav_titles(d):
 
 def test_menu_a_esquerda_com_nomes(window):
     d = scene(window); window.resize(1920, 1080); QApplication.processEvents(); d._arrange_scene()
-    assert nav_titles(d) == ['Início', 'Conversas', 'Agenda', 'Tarefas', 'E-mails', 'Conhecimento']
+    assert nav_titles(d) == ['Núcleo', 'Conversas', 'Agenda', 'Tarefas', 'E-mails', 'Conhecimento']
     assert d.nav.geometry().x() < d.width()/4 and d.nav.width() >= 200
     assert d.gear_button.isVisible()   # Configurações pela engrenagem
 

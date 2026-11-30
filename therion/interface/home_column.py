@@ -1,6 +1,7 @@
 """Coluna direita e mini chat do painel HUD. Só mostra dados já lidos pelo painel; não consulta serviços."""
 from datetime import date, datetime
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget, QFrame
 from .design_system import COLORS, qss
 from .hud_shape import HudFrame
@@ -60,12 +61,32 @@ def due_label(due, today):
     return f'{WEEKDAYS[day.weekday()]} {day.day:02d}', None
 
 
+def agenda_status(time, now):
+    """Situação do compromisso de hoje: ('FEITO', 'past'), ('EM 10 MIN', 'next') na próxima hora, ou ('—', '')."""
+    try:
+        hour, minute = map(int, str(time).split(':'))
+    except ValueError:
+        return '—', ''
+    delta = hour*60+minute-(now.hour*60+now.minute)
+    if delta < 0:
+        return 'FEITO', 'past'
+    if delta <= 60:
+        return ('AGORA' if delta == 0 else f'EM {delta} MIN'), 'next'
+    return '—', ''
+
+
 class _AgendaRow(QWidget):
-    def __init__(self, time, title):
+    def __init__(self, time, title, status='', kind=''):
         super().__init__()
-        row = QHBoxLayout(self); row.setContentsMargins(0, 4, 0, 4); row.setSpacing(14)
+        self.setAttribute(Qt.WA_StyledBackground)
+        if kind == 'next':
+            self.setStyleSheet('background:rgba(18,52,69,150);')
+        row = QHBoxLayout(self); row.setContentsMargins(4, 7, 4, 7); row.setSpacing(14)
         self.time = _label(time, 'rowTime'); self.time.setFixedWidth(48)
         self.title = _label(title); row.addWidget(self.time); row.addWidget(self.title, 1)
+        self.status = _label(status, 'rowNote')
+        self.status.setStyleSheet(f'color:{COLORS["accent"] if kind == "next" else COLORS["faint"]}; font-size:10px; letter-spacing:2px;')
+        row.addWidget(self.status)
 
 
 class _TaskRow(QWidget):
@@ -106,9 +127,11 @@ class DayCard(HudFrame):
             if item.widget():
                 item.widget().deleteLater()
 
-    def render_agenda(self, items, message='Nenhum compromisso hoje.'):
+    def render_agenda(self, items, message='Nenhum compromisso hoje.', now=None):
         self._clear(self.agenda_box)
-        self.agenda_rows = [_AgendaRow(str(i.get('time', '')), str(i.get('title', ''))) for i in items[:4]]
+        now = now or datetime.now()
+        self.agenda_rows = [_AgendaRow(str(i.get('time', '')), str(i.get('title', '')), *agenda_status(i.get('time', ''), now))
+                            for i in items[:4]]
         for row in self.agenda_rows:
             self.agenda_box.addWidget(row)
         if not self.agenda_rows:
@@ -135,18 +158,32 @@ class SystemCard(HudFrame):
     """Pontos de saúde que antes ficavam na pílula do cabeçalho."""
     NAMES = (('ai', 'IA'), ('voice', 'Voz'), ('stt', 'Parakeet'), ('mail', 'Gmail'))
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, gauges=False):
         super().__init__(parent)
         self.setStyleSheet(STYLE)
         box = QVBoxLayout(self); box.setContentsMargins(16, 14, 16, 12); box.setSpacing(6)
         head = QHBoxLayout(); head.addWidget(_label('SISTEMA', 'cardTitle')); head.addStretch()
+        self.gauges = {}
+        if gauges:
+            ring_row = QHBoxLayout(); ring_row.setSpacing(0)
+            for key, name in (('cpu', 'CPU'), ('memory', 'MEMÓRIA'), ('voice', 'VOZ')):
+                self.gauges[key] = GaugeRing(name); ring_row.addStretch(); ring_row.addWidget(self.gauges[key])
+            ring_row.addStretch()
         self.summary = _label('', 'live'); head.addWidget(self.summary); box.addLayout(head)
         grid = QHBoxLayout(); grid.setSpacing(14); box.addLayout(grid)
         self.dots = {}
         for key, name in self.NAMES:
             dot = _label('● ' + name, 'dot'); grid.addWidget(dot); self.dots[key] = dot
+            dot.setVisible(not gauges)   # na coluna, os medidores; no Diagnóstico, os pontos
         grid.addStretch()
+        if gauges:
+            box.addLayout(ring_row)
         self.set_health({})
+
+    def set_load(self, cpu=None, memory=None, voice=None):
+        for key, value in (('cpu', cpu), ('memory', memory), ('voice', voice)):
+            if key in self.gauges:
+                self.gauges[key].set_value(value)
 
     def set_health(self, levels):
         colors = {'ok': COLORS['success'], 'warn': COLORS['amber'], 'error': COLORS['danger']}
@@ -281,3 +318,84 @@ class RecentQueries(QWidget):
         while len(self.rows) > self.KEEP:
             old = self.rows.pop(); self.box.removeWidget(old); old.deleteLater()
         self.empty.setVisible(not self.rows)
+
+
+# ---- Peças do painel aprovado (modelo A V3) ----
+
+class StatusChip(QLabel):
+    """Etiqueta do cabeçalho: 'tone' accent (ciano), amber (aguarda você) ou '' (neutra)."""
+    def __init__(self, text='', parent=None):
+        super().__init__(text, parent)
+        self.setObjectName('statusChip'); self.setTextFormat(Qt.PlainText)
+        self.set_tone('')
+
+    def set_tone(self, tone):
+        color = {'accent': COLORS['accent'], 'amber': COLORS['amber']}.get(tone, COLORS['muted'])
+        border = color if tone else COLORS['line']
+        top = f'border-top:2px solid {color};' if tone else ''
+        self.setStyleSheet(f'QLabel#statusChip {{ color:{color}; border:1px solid {border}; {top} padding:5px 12px;'
+                           f' font-size:11px; letter-spacing:2px; background:rgba(15,26,36,200); }}')
+
+
+class BigClock(QWidget):
+    """Relógio grande (HH:MM) com a data embaixo (SEX · 27 NOV 2026)."""
+    MONTHS = ('JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ')
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        box = QVBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(0)
+        self.time = QLabel(''); self.date = QLabel('')
+        self.time.setStyleSheet(f'color:{COLORS["text"]}; font-family:Consolas; font-size:26px; font-weight:600; letter-spacing:2px;')
+        self.date.setStyleSheet(f'color:{COLORS["muted"]}; font-size:10px; letter-spacing:3px;')
+        box.addWidget(self.time); box.addWidget(self.date)
+
+    def show_time(self, now):
+        self.time.setText(now.strftime('%H:%M'))
+        self.date.setText(f'{WEEKDAYS[now.weekday()]} · {now.day:02d} {self.MONTHS[now.month-1]} {now.year}')
+
+
+class GaugeRing(QWidget):
+    """Medidor redondo do cartão Sistema: número no meio e o nome embaixo."""
+    def __init__(self, name, parent=None):
+        super().__init__(parent)
+        self.name = name; self.value = None; self.setFixedSize(92, 108)
+
+    def set_value(self, value):
+        self.value = None if value is None else max(0, min(100, round(value))); self.update()
+
+    def color(self):
+        if self.value is None:
+            return QColor(COLORS['faint'])
+        return QColor(COLORS['accent'] if self.value < 50 else COLORS['voice'] if self.value < 75 else COLORS['amber'])
+
+    def paintEvent(self, event):
+        from PySide6.QtGui import QPainter, QPen, QFont
+        from PySide6.QtCore import QRectF
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        ring = QRectF(12, 6, 68, 68)
+        p.setPen(QPen(QColor('#1c2b36'), 5)); p.drawEllipse(ring)
+        if self.value:
+            p.setPen(QPen(self.color(), 5, Qt.SolidLine, Qt.FlatCap)); p.drawArc(ring, 90*16, -round(360*16*self.value/100))
+        font = QFont('Consolas'); font.setPixelSize(20); font.setWeight(QFont.DemiBold); p.setFont(font)
+        p.setPen(QColor(COLORS['text'])); p.drawText(ring, Qt.AlignCenter, '—' if self.value is None else str(self.value))
+        font = QFont('Bahnschrift'); font.setPixelSize(10); font.setLetterSpacing(QFont.AbsoluteSpacing, 2); p.setFont(font)
+        p.setPen(QColor(COLORS['muted'])); p.drawText(QRectF(0, 84, self.width(), 16), Qt.AlignCenter, self.name)
+        p.end()
+
+
+class Satellite(QWidget):
+    """Texto ao redor da orbe: rótulo pequeno, valor grande e detalhe em Consolas, com a linha até a moldura."""
+    def __init__(self, kicker, align='left', parent=None):
+        super().__init__(parent)
+        self.align = align; self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        box = QVBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(1)
+        self.kicker = QLabel(kicker); self.title = QLabel(''); self.sub = QLabel('')
+        side = Qt.AlignLeft if align == 'left' else Qt.AlignRight
+        for label in (self.kicker, self.title, self.sub):
+            label.setAlignment(side | Qt.AlignVCenter); label.setTextFormat(Qt.PlainText); box.addWidget(label)
+        self.kicker.setStyleSheet(f'color:{COLORS["muted"]}; font-size:9px; letter-spacing:2px;')
+        self.title.setStyleSheet(f'color:{COLORS["text"]}; font-size:19px; font-weight:600; letter-spacing:1px;')
+        self.sub.setStyleSheet(f'color:{COLORS["muted"]}; font-family:Consolas; font-size:10px; letter-spacing:1px;')
+
+    def set_text(self, title, sub=''):
+        self.title.setText(title); self.sub.setText(sub)

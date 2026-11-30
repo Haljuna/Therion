@@ -74,18 +74,19 @@ QPushButton:hover, QToolButton:hover {{ color:{text}; background:{sel}; border-c
 QPushButton:disabled, QToolButton:disabled {{ color:{faint}; background:transparent; border-color:{line}; }}
 QPushButton:focus, QToolButton:focus, QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
 QComboBox:focus, QSpinBox:focus, QCheckBox:focus, QListWidget:focus {{ border:1px solid {accent}; }}
-QPushButton[primary="true"] {{ color:{background}; background:{accent}; border-color:{accent}; font-weight:600; }}
+QPushButton[primary="true"] {{ color:{accent}; background:rgba(63,216,255,20); border:1px solid {accent}; font-weight:600; }}
+QPushButton[primary="true"]:hover {{ background:rgba(63,216,255,45); }}
 QPushButton[tone="amber"] {{ color:{amber}; background:{amberDim}; border-color:{amber}; }}
 QPushButton[tone="danger"] {{ color:{danger}; background:{dangerDim}; border-color:{danger}; }}
 QPushButton[tone="ghost"] {{ color:{muted}; background:transparent; border-color:transparent; }}
 QPushButton[tone="ghost"]:hover {{ color:{accent}; border-color:{line}; }}
 QPushButton[size="sm"] {{ padding:3px 8px; font-size:11px; letter-spacing:2px; }}
-QPushButton#nav {{ border:0; border-left:2px solid transparent; background:transparent; color:{muted}; padding:9px 12px; text-align:left; font-size:13px; letter-spacing:2px; }}
-QPushButton#nav:hover {{ background:{hover}; color:{text}; }}
-QPushButton#nav:checked {{ background:{hover}; color:{accent}; border-left:2px solid {accent}; }}
+QPushButton#nav {{ border:1px solid {line}; background:rgba(15,26,36,200); color:{muted}; padding:0 14px; text-align:left; font-size:13px; font-weight:600; }}
+QPushButton#nav:hover {{ background:{hover}; color:{text}; border-color:{accentDim}; }}
+QPushButton#nav:checked {{ background:{hover}; color:{text}; border:1px solid {accent}; border-right:2px solid {accent}; }}
 QPushButton#nav[windowOpen="true"] {{ color:{text}; }}
-QFrame#composer {{ background:rgba(15,26,36,200); border:1px solid {line}; border-radius:0; }}
-QFrame#composer[focused="true"] {{ border:1px solid {accent}; background:rgba(15,26,36,230); }}
+QFrame#composer {{ background:transparent; border:0; border-bottom:1px solid {line}; border-radius:0; }}
+QFrame#composer[focused="true"] {{ border:0; border-bottom:1px solid {accent}; }}
 QPlainTextEdit#input {{ font-size:14px; border:0; padding:4px; background:transparent; }}
 QPlainTextEdit#input:focus {{ border:0; }}
 QFrame#responsePreview {{ background:rgba(15,26,36,200); border:1px solid {line}; border-radius:0; }}
@@ -102,7 +103,7 @@ PANEL_STYLE = qss("""
 QFrame#workspacePanel {{ background:transparent; border:0; }}
 QFrame#panelTitleBar {{ background:transparent; border:0; border-bottom:1px solid {line}; }}
 QLabel#panelTitle {{ color:{text}; font-size:14px; font-weight:600; letter-spacing:3px; }}
-QLabel#panelSubtitle {{ color:{muted}; font-size:11px; }}
+QLabel#panelSubtitle {{ color:{faint}; font-size:10px; letter-spacing:2px; padding-left:6px; }}
 QPushButton#panelWindowControl {{ background:transparent; border:1px solid transparent; border-radius:0; color:{muted}; font-size:17px; padding:0; }}
 QPushButton#panelWindowControl:hover {{ background:{hover}; color:{accent}; border-color:{line}; }}
 QPushButton#panelWindowControl:focus {{ border:1px solid {accent}; }}

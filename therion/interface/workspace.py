@@ -11,6 +11,15 @@ from .hud_shape import paint_hud_box
 from PySide6.QtCore import QRectF
 
 
+def hud_caps(root):
+    """Botões e abas das janelas em caixa alta com espaçamento (só a aparência; o texto continua o mesmo)."""
+    from PySide6.QtWidgets import QTabBar
+    from PySide6.QtGui import QFont
+    for widget in [*root.findChildren(QPushButton),*root.findChildren(QTabBar)]:
+        font=widget.font();font.setCapitalization(QFont.AllUppercase);font.setLetterSpacing(QFont.AbsoluteSpacing,2)
+        font.setPixelSize(11);widget.setFont(font)
+
+
 class _TitleBar(QFrame):
     def __init__(self, panel, title, subtitle=''):
         super().__init__(panel)
@@ -24,7 +33,8 @@ class _TitleBar(QFrame):
         text.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.subtitle=QLabel(subtitle);self.subtitle.setObjectName('panelSubtitle')
         self.subtitle.setAttribute(Qt.WA_TransparentForMouseEvents);self.subtitle.setVisible(bool(subtitle))
-        row.addWidget(text); row.addWidget(self.subtitle); row.addStretch()
+        self.icon=QLabel();self.icon.setFixedSize(18,18);self.icon.hide();self.icon.setAttribute(Qt.WA_TransparentForMouseEvents)
+        row.addWidget(self.icon);row.addWidget(text); row.addWidget(self.subtitle); row.addStretch()
         self.controls={}
         for key,glyph,name,hint,callback in [
                 ('minimize','–','Recolher','Recolher para o menu · Ctrl+Tab reabre',panel.minimize),
@@ -35,6 +45,12 @@ class _TitleBar(QFrame):
             control.setToolTip(hint)
             control.clicked.connect(callback)
             row.addWidget(control);self.controls[key]=control
+
+    def set_icon(self,icon):
+        self.icon.setPixmap(icon.pixmap(18,18));self.icon.show()
+
+    def set_subtitle(self,text):
+        self.subtitle.setText(text.upper());self.subtitle.setVisible(bool(text))
 
     def mousePressEvent(self,event):
         if event.button()==Qt.LeftButton:
@@ -113,6 +129,7 @@ class ScenePanel(QFrame):
         self.title_bar=_TitleBar(self,title,subtitle); layout.addWidget(self.title_bar)
         content.setParent(self); layout.addWidget(content,1)
         content.show()
+        hud_caps(content)
         self.resize_handle=_ResizeHandle(self)
         self.escape=QShortcut(QKeySequence('Esc'),self)
         self.escape.setContext(Qt.WidgetWithChildrenShortcut)

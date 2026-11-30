@@ -163,3 +163,28 @@ def full_reading():
                 commit_used=measure['commit_total'] - measure['commit_free'], commit_total=measure['commit_total'],
                 vram_used=gpu[0] if gpu else None, vram_total=gpu[1] if gpu else None, gpu_temp=gpu[2] if gpu else None,
                 top_ram=measure['top'], top_vram=sorted(by_name.items(), key=lambda row: -row[1])[:3])
+
+
+class _FileTime(ctypes.Structure):
+    _fields_ = [('low', ctypes.c_uint32), ('high', ctypes.c_uint32)]
+
+
+_last_times = None
+
+
+def system_load():
+    """(CPU %, memória %) do Windows: CPU pela diferença de GetSystemTimes desde a última chamada."""
+    global _last_times
+    idle, kernel, user = _FileTime(), _FileTime(), _FileTime()
+    cpu = None
+    if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        value = lambda t: (t.high << 32) | t.low
+        now = (value(idle), value(kernel), value(user))
+        if _last_times is not None:
+            d_idle, d_kernel, d_user = (a-b for a, b in zip(now, _last_times))
+            busy = d_kernel+d_user
+            cpu = max(0., min(100., 100.*(busy-d_idle)/busy)) if busy > 0 else None
+        _last_times = now
+    stat = _Memory(); stat.dwLength = ctypes.sizeof(stat)
+    memory = float(stat.dwMemoryLoad) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)) else None
+    return cpu, memory

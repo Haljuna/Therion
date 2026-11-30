@@ -2085,6 +2085,13 @@ class MainWindow(QMainWindow):
             return []
         return [name for app in catalog.entries() for name in (app.name, *app.aliases)]
 
+    def _talk_label(self, on: bool) -> str:
+        """Texto do botão de conversa contínua: curto no painel HUD (o campo de digitar precisa caber)."""
+        dashboard = getattr(self, '_dashboard', None)
+        if dashboard is not None and dashboard.active:
+            return 'Encerrar' if on else 'Voz'
+        return 'Encerrar conversa' if on else 'Conversar por voz'
+
     @property
     def mic_muted(self) -> bool:
         return getattr(self, '_mic_muted', False)
@@ -2526,7 +2533,7 @@ class MainWindow(QMainWindow):
         self._begin_preparation()
         self._conversation_primed = False
         self._orchestrator.voice_conversation = True
-        self._conversation_button.setText('Encerrar conversa')
+        self._conversation_button.setText(self._talk_label(True))
         self._voice_button.hide()
         self._conversation_label.setText('Preparando voz e IA…')
         self._speech_output.keep_warm = True
@@ -2778,7 +2785,7 @@ class MainWindow(QMainWindow):
             self._voice_pipeline.cancel()
             self._voice_pipeline.set_fast_mode(False)
         self._speech_output.release()
-        self._conversation_button.setText('Conversar por voz')
+        self._conversation_button.setText(self._talk_label(False))
         self._voice_button.show()
         self._conversation_label.setText('')
         if not self._processing and self._pending_plan is None:
