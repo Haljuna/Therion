@@ -14,6 +14,12 @@ from PySide6.QtGui import QDesktopServices
 from .surface_dialogs import Dialog as QDialog, MessageBox as QMessageBox, InputDialog as QInputDialog, FileDialog as QFileDialog
 
 
+
+def remaining_text(seconds):
+    """Tempo que falta para a proposta vencer, em mm:ss (nunca negativo)."""
+    seconds=max(0,int(seconds)) if seconds==seconds else 0
+    return f'{seconds//60:02d}:{seconds%60:02d}'
+
 class ApprovalWorker(QThread):
     completed = Signal(object)
     def __init__(self, proposals, row, parent=None):
@@ -164,7 +170,9 @@ class AgentPanel(QDialog):
         self.proposal_list.currentRowChanged.connect(self.show_proposal)
         layout.addWidget(self.proposal_list)
         layout.addWidget(self.proposal_preview)
-        self.approve_button = QPushButton('Confirmar esta operação')
+        self.proposal_countdown=QLabel('');self.proposal_countdown.setStyleSheet('color:#ff9a3c; font-family:Consolas; letter-spacing:1px;')
+        self.proposal_countdown.hide();layout.addWidget(self.proposal_countdown)
+        self.approve_button = QPushButton('Confirmar esta operação');self.approve_button.setProperty('tone','amber')
         self.approve_button.clicked.connect(self.approve)
         layout.addWidget(self.approve_button)
         stop=QPushButton('Parar operação em andamento')
@@ -206,6 +214,11 @@ class AgentPanel(QDialog):
             self.proposals=rows
             self.proposal_list.clear()
             self.proposal_list.addItems([row.operation for row in rows])
+        index=self.proposal_list.currentRow();proposals=self.host._agent_proposals
+        if proposals is not None and 0<=index<len(self.proposals):
+            self.proposal_countdown.setText('Restam '+remaining_text(self.proposals[index].expires-proposals.clock())+' para confirmar')
+            self.proposal_countdown.show()
+        else:self.proposal_countdown.hide()
 
     def showEvent(self,event):
         super().showEvent(event)
@@ -468,7 +481,8 @@ class AgentPanel(QDialog):
     def delete(self):
         if self.approval_worker is not None or getattr(self.owner,'_processing',False):return
         session = self.selected()
-        if session and QMessageBox.question(self,'Excluir','Excluir esta conversa e seu índice?') == QMessageBox.Yes:
+        if session and QMessageBox.destructive(self,'Excluir conversa?','Excluir esta conversa e o índice dela?',
+                what='esta conversa e o índice dela. Não dá para desfazer.'):
             self.store().delete(session)
             if session==self.host.session_id:
                 self.host.clear_session()
@@ -477,7 +491,8 @@ class AgentPanel(QDialog):
 
     def delete_all(self):
         if self.approval_worker is not None or getattr(self.owner,'_processing',False):return
-        if QMessageBox.question(self,'Excluir histórico','Excluir todas as conversas e seus índices?') == QMessageBox.Yes:
+        if QMessageBox.destructive(self,'Excluir histórico?','Excluir todas as conversas e os índices delas?',
+                what='todas as conversas e os índices delas. Não dá para desfazer.'):
             self.store().delete()
             self.host.clear_session()
             if self.owner is not None:self.owner._history.clear();self.owner._pending_plan=None;self.owner._update_confirm_panel()

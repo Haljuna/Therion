@@ -8,48 +8,29 @@ from shiboken6 import isValid
 from .workspace import ScenePanel
 
 
-SURFACE_STYLE='''
-QDialog, QMessageBox, QInputDialog, QFileDialog { background:transparent; color:#F1F0F7; }
-QWidget { color:#F1F0F7; font-family:"Segoe UI"; font-size:13px; }
-QLabel { background:transparent; }
-QLabel[role="title"] { font-size:17px; font-weight:500; color:#F1F0F7; }
-QLabel[role="muted"] { color:#B5B1C5; }
-QLabel[role="section"], QLabel[role="rowtitle"] { font-size:14px; font-weight:500; }
-QLabel[role="notice"] { color:#BFABEF; background:rgba(60,27,140,28); border-radius:8px; padding:10px; }
-QFrame[role="card"] { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; }
-QFrame[role="card"][selected="true"], QFrame[role="card"][chosen="true"] { border-color:#7045D9; background:rgba(41,19,97,75); }
-QPushButton, QToolButton { background:rgba(30,19,56,90); border:1px solid rgba(103,66,192,95); border-radius:10px; padding:6px 12px; color:#F1F0F7; }
-QPushButton:hover, QToolButton:hover { background:rgba(56,25,132,80); border-color:#794FDE; }
-QPushButton:focus, QToolButton:focus, QLineEdit:focus, QCheckBox:focus, QComboBox:focus { border:1px solid #8964E2; }
-QPushButton:disabled, QToolButton:disabled { color:#756C60; border-color:rgba(90,75,126,40); }
-QPushButton[primary="true"] { background:#6231D8; color:#09090F; font-weight:600; }
-QPushButton[role="rowtitle"] { text-align:left; background:transparent; border:0; padding:2px; font-size:14px; }
-QToolButton[role="remove"] { background:transparent; border:0; font-size:17px; padding:2px 9px; }
-QCheckBox { background:transparent; spacing:9px; padding:5px 2px; }
-QCheckBox::indicator { width:16px; height:16px; border:1px solid #5C498C; border-radius:4px; background:rgba(9,9,15,160); }
-QCheckBox::indicator:checked { background:#7045D9; border-color:#BFABEF; image:url("__CHECK_ICON__"); }
-QLineEdit, QTimeEdit, QSpinBox, QDoubleSpinBox, QComboBox { background:rgba(9,9,15,170); border:1px solid rgba(88,57,164,100); border-radius:7px; padding:7px; }
-QComboBox QAbstractItemView { background:#09090F; color:#F1F0F7; selection-background-color:#281653; }
-QTextEdit, QPlainTextEdit, QListWidget, QTreeView, QListView { background:rgba(9,9,15,90); border:1px solid rgba(88,57,164,55); border-radius:8px; padding:7px; selection-background-color:#2A1855; }
-QTabWidget::pane { border:0; background:transparent; }
-QTabBar::tab { background:transparent; color:#B5B1C5; padding:11px 18px; border-bottom:1px solid transparent; }
-QTabBar::tab:selected { color:#BFABEF; border-bottom:2px solid #8059DF; }
-QTabBar::tab:hover { color:#F1F0F7; background:rgba(55,26,126,30); }
-QListWidget#navigation { background:transparent; border:0; }
-QListWidget#navigation::item { padding:12px 10px; border-left:1px solid transparent; }
-QListWidget#navigation::item:selected { color:#BFABEF; background:rgba(55,26,126,35); border-left:1px solid #8059DF; }
-QScrollArea, QScrollArea>QWidget>QWidget, QStackedWidget { background:transparent; border:0; }
-QScrollBar:vertical { background:transparent; width:7px; }
-QScrollBar:horizontal { background:transparent; height:7px; }
-QScrollBar::handle { background:rgba(84,49,170,135); border-radius:3px; min-width:22px; min-height:22px; }
-QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }
-QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
-QMenu, QToolTip { background:#09090F; color:#F1F0F7; border:1px solid #3A266C; }
-'''
+from .design_system import COMPONENT_STYLE, qss
+ROLE_STYLE = qss("""
+QDialog, QMessageBox, QInputDialog, QFileDialog {{ background:transparent; color:{text}; }}
+QLabel[role="title"] {{ font-size:15px; font-weight:600; letter-spacing:3px; color:{text}; }}
+QLabel[role="muted"] {{ color:{muted}; }}
+QLabel[role="section"], QLabel[role="rowtitle"] {{ font-size:13px; font-weight:600; letter-spacing:2px; }}
+QLabel[role="notice"] {{ color:{amber}; background:rgba(90,58,26,90); border-left:2px solid {amber}; padding:10px; }}
+QLabel#qt_msgbox_informativelabel {{ color:{amber}; background:rgba(90,58,26,90); border-left:2px solid {amber}; padding:8px 10px; }}
+QFrame[role="card"] {{ background:transparent; border:0; }}
+QFrame[role="card"][selected="true"], QFrame[role="card"][chosen="true"] {{ background:rgba(18,52,69,140); }}
+QPushButton[role="rowtitle"] {{ text-align:left; background:transparent; border:0; padding:2px; font-size:13px; letter-spacing:1px; }}
+QToolButton[role="remove"] {{ background:transparent; border:0; font-size:17px; padding:2px 9px; color:{muted}; }}
+QToolButton[role="remove"]:hover {{ color:{danger}; }}
+QCheckBox::indicator:checked {{ image:url("__CHECK_ICON__"); }}
+QListWidget#navigation {{ background:transparent; border:0; }}
+QListWidget#navigation::item {{ padding:11px 10px; border:0; border-left:2px solid transparent; letter-spacing:2px; }}
+QListWidget#navigation::item:selected {{ color:{accent}; background:{hover}; border-left:2px solid {accent}; }}
+QScrollArea, QScrollArea>QWidget>QWidget, QStackedWidget {{ background:transparent; border:0; }}
+""")
+SURFACE_STYLE = COMPONENT_STYLE + ROLE_STYLE
 from pathlib import Path
 SURFACE_STYLE=SURFACE_STYLE.replace('__CHECK_ICON__',Path(__file__).with_name('autonomy_check.svg').as_posix())
-from .design_system import COMPONENT_STYLE
-SURFACE_STYLE += COMPONENT_STYLE
+
 
 
 def dashboard_for(widget):
@@ -84,6 +65,17 @@ class MessageBox(NativeMessageBox):
         box=cls(icon,title,text,buttons,parent)
         if default!=cls.NoButton:box.setDefaultButton(default)
         return cls.StandardButton(box.exec())
+
+    @classmethod
+    def destructive(cls,parent,title,text,*,what,accept='Excluir'):
+        """Pergunta âmbar para apagar ou mudar permissões; repete numa faixa 'Vai apagar: …' o que acontece."""
+        box=cls(cls.Warning,title,text,cls.NoButton,parent);box.setProperty('tone','amber')
+        box.setInformativeText('Vai apagar: '+what)
+        yes=box.addButton(accept,cls.AcceptRole);no=box.addButton('Cancelar',cls.RejectRole);box.setDefaultButton(no)
+        if dashboard_for(parent) is None:
+            NativeMessageBox.exec(box)
+        else:box.exec()
+        return box.clickedButton() is yes
 
     @classmethod
     def information(cls,parent,title,text,buttons=NativeMessageBox.Ok,defaultButton=NativeMessageBox.NoButton):
@@ -207,12 +199,21 @@ class SurfaceHost(QObject):
                 button=dialog.button(standard)
                 if button is not None:button.setText(text)
             if dialog.icon()!=NativeMessageBox.NoIcon:
-                badge=QPixmap(32,32);badge.fill(Qt.transparent)
+                # Selo em hexágono: ? pergunta, ! atenção, i aviso, × erro (tema HUD).
+                import math
+                from PySide6.QtGui import QPolygonF
+                from PySide6.QtCore import QPointF
+                icon_kind=dialog.icon()
+                if not dialog.property('tone'):   # setIconPixmap apaga o tipo; guarda a cor antes
+                    dialog.setProperty('tone','danger' if icon_kind==NativeMessageBox.Critical else 'amber' if icon_kind==NativeMessageBox.Warning else 'accent')
+                color='#ff5a5a' if icon_kind==NativeMessageBox.Critical else '#ff9a3c' if icon_kind==NativeMessageBox.Warning else '#3fd8ff'
+                badge=QPixmap(40,40);badge.fill(Qt.transparent)
                 painter=QPainter(badge);painter.setRenderHint(QPainter.Antialiasing)
-                color='#FCA5A5' if dialog.icon()==NativeMessageBox.Critical else '#FCD34D' if dialog.icon()==NativeMessageBox.Warning else '#C4B5FD'
-                painter.setPen(QPen(QColor(color),1.3));painter.drawEllipse(3,3,26,26)
-                painter.setFont(QFont('Segoe UI',16));painter.drawText(badge.rect(),Qt.AlignCenter,
-                    '?' if dialog.icon()==NativeMessageBox.Question else ('!' if dialog.icon() in (NativeMessageBox.Warning,NativeMessageBox.Critical) else 'i'))
+                hexagon=QPolygonF([QPointF(20+17*math.cos(math.radians(i*60-90)),20+17*math.sin(math.radians(i*60-90))) for i in range(6)])
+                painter.setPen(QPen(QColor(color),1.6));painter.setBrush(QColor(15,26,36,220));painter.drawPolygon(hexagon)
+                font=QFont('Bahnschrift');font.setPixelSize(17);font.setWeight(QFont.DemiBold);painter.setFont(font)
+                painter.drawText(badge.rect(),Qt.AlignCenter,{NativeMessageBox.Question:'?',NativeMessageBox.Warning:'!',
+                    NativeMessageBox.Critical:'×'}.get(icon_kind,'i'))
                 painter.end();dialog.setIconPixmap(badge)
         if isinstance(dialog,NativeInputDialog):
             dialog.setOkButtonText('Confirmar');dialog.setCancelButtonText('Cancelar')
@@ -220,10 +221,11 @@ class SurfaceHost(QObject):
         layer=QWidget(dashboard);layer.setGeometry(dashboard.rect())
         layer.setObjectName('internalModalLayer')
         layer.setAttribute(Qt.WA_StyledBackground)
-        layer.setStyleSheet('#internalModalLayer { background:rgba(9,9,15,85); }')
+        layer.setStyleSheet('#internalModalLayer { background:rgba(10,17,24,170); }')
         scroll=self._embed(dialog)
         panel=ScenePanel('internal-dialog',dialog.windowTitle() or 'Therion',scroll,layer,
                          lambda:layer.rect().adjusted(16,16,-16,-16))
+        panel.setProperty('tone',dialog.property('tone') or 'accent')
         requested=dialog.sizeHint() if compact else dialog.sizeHint().expandedTo(dialog.size())
         width=min(max(480,requested.width()+24),dashboard.width()-32)
         height=min(max(240 if compact else 260,requested.height()+76),dashboard.height()-32)

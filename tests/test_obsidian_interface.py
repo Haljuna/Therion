@@ -27,19 +27,19 @@ def test_normal_text_palette_meets_wcag_aa(foreground,background):
 def test_history_theme_keeps_message_literals_and_markup_escaped():
     message='<span style="color:#fb923c;font-size:13px;">color:#fb923c &lt;script&gt;</span>'
     result=history_html(message)
-    assert 'style="color:#C4B5FD;font-size:14px;"' in result
+    assert 'style="color:#ffd25a;font-size:14px;"' in result
     assert '>color:#fb923c &lt;script&gt;</span>' in result
 
 @pytest.mark.parametrize('size,expanded',[((1440,900),True),((1199,800),False),((1024,768),False),((960,640),False)])
 def test_layout_keeps_composer_and_panels_accessible(window,size,expanded):
     d=show(window,size);d.navigate(1);QApplication.processEvents();d._arrange_scene()
-    assert d.nav.width()==64   # layout gaveta: barra só de ícones em qualquer largura
+    assert d.nav.width()==(230 if size[0]>=1200 else 64)   # tema HUD: nomes à esquerda quando cabe
     assert d.rect().contains(d.composer.geometry())
     assert d.rect().contains(d.control_bar.geometry())
     panel=d.workspace.panels['conversations']
     assert d.panel_opening_rect().contains(panel.geometry())
     assert not panel.geometry().intersects(d.composer.geometry())
-    assert panel.geometry().right()<d.nav.geometry().left()
+    assert panel.x()>d.nav.geometry().right()
     window._input.setPlainText('Linha um\nLinha dois\nLinha três\nLinha quatro')
     QApplication.processEvents();d._arrange_scene()
     assert window._input.height()>40 and d.rect().contains(d.composer.geometry())

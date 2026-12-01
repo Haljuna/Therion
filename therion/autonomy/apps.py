@@ -47,18 +47,24 @@ class Application:
     path: str
     identity: dict
     source: str = 'manual'
+    enabled: bool = True   # desligado pelo usuário: o Therion não abre nem reconhece pelo nome
 
     def as_dict(self):
-        return dict(self.__dict__, aliases=list(self.aliases))
+        row = dict(self.__dict__, aliases=list(self.aliases))
+        if self.enabled:
+            row.pop('enabled')   # ligado é o padrão: a versão da permissão não muda ao religar
+        return row
 
     @classmethod
     def parse(cls, row):
         if (not isinstance(row,dict) or any(not isinstance(row.get(k),str) or not row[k].strip()
                 for k in ('id','name','path','source')) or not isinstance(row.get('identity'),dict)
                 or not isinstance(row.get('aliases'),list)
-                or any(not isinstance(a,str) or not a.strip() for a in row['aliases'])):
+                or any(not isinstance(a,str) or not a.strip() for a in row['aliases'])
+                or type(row.get('enabled', True)) is not bool):
             raise ValueError('Cadastro de aplicativo inválido.')
-        return cls(row['id'],row['name'],tuple(row['aliases']),row['path'],row['identity'],row['source'])
+        return cls(row['id'],row['name'],tuple(row['aliases']),row['path'],row['identity'],row['source'],
+            row.get('enabled', True))
 
 
 @dataclass(frozen=True)
@@ -82,11 +88,11 @@ class ApplicationCatalog:
 
     def resolve(self, name):
         name = name.strip().casefold()
-        found = [a for a in self.entries() if name in {a.id.casefold(), a.name.casefold(),
+        found = [a for a in self.entries() if getattr(a, 'enabled', True) and name in {a.id.casefold(), a.name.casefold(),
             *(alias.casefold() for alias in a.aliases)}]
         if not found and name in {'navegador', 'navigador', 'browser'}:
             # "Fecha o navegador": vale o navegador cadastrado; com dois, quem chama pede o nome.
-            found = [a for a in self.entries() if a.name.casefold() in BROWSERS or a.id.casefold() in BROWSERS]
+            found = [a for a in self.entries() if getattr(a, 'enabled', True) and (a.name.casefold() in BROWSERS or a.id.casefold() in BROWSERS)]
         return found
 
     def register(self, name, path, aliases=(), source='manual'):
@@ -105,6 +111,18 @@ class ApplicationCatalog:
         if existing:
             self.runtime.revoke('open_app',app.id)
         return app
+
+    def set_enabled(self, identifier, enabled):
+        """Liga ou desliga um aplicativo cadastrado. Desligar só restringe: nenhuma permissão é criada."""
+        enabled = bool(enabled)
+        def update(section):
+            for row in section.get('applications', []):
+                if row['id'] == identifier:
+                    if enabled:
+                        row.pop('enabled', None)
+                    else:
+                        row['enabled'] = False
+        self.runtime._update(update)
 
     def remove(self, identifier):
         # Revogar primeiro: uma falha de persistência nunca deixa um grant utilizável.

@@ -12,6 +12,7 @@ from therion.autonomy.integration import implementation_version
 from therion.autonomy.windows import StartupShortcut
 from therion.interface.autonomy_widgets import (PANEL_STYLE,IconCache,ExpandableRow,
     ApplicationGallery,BatchReview,label,button,scroll_column)
+from .hud_shape import make_card
 from .surface_dialogs import Dialog as QDialog, MessageBox as QMessageBox, InputDialog as QInputDialog, FileDialog as QFileDialog
 
 
@@ -96,12 +97,12 @@ class AutonomyPanel(QDialog):
     def _memory_page(self):
         root,_=self._page('Memória técnica','Procedimentos comprovados, guardados como rascunhos para revisão.')
         area,self.memory_content,self.memory_column=scroll_column();root.addWidget(area,1)
-        destination=QFrame();destination.setProperty('role','card');box=QVBoxLayout(destination)
+        destination=QFrame();destination.setProperty('role','card');make_card(destination);box=QVBoxLayout(destination)
         line=QHBoxLayout();line.addWidget(label('Destino dos rascunhos','section'),1)
         line.addWidget(button('Alterar',self.memory_destination));box.addLayout(line)
         self.destination=label('Nenhum destino selecionado.','muted');self.destination.setTextInteractionFlags(Qt.TextSelectableByMouse)
         box.addWidget(self.destination);self.memory_column.addWidget(destination)
-        automatic=QFrame();automatic.setProperty('role','card');box=QVBoxLayout(automatic)
+        automatic=QFrame();automatic.setProperty('role','card');make_card(automatic);box=QVBoxLayout(automatic)
         self.memory_check=QCheckBox('Guardar procedimentos técnicos automaticamente')
         self.memory_check.toggled.connect(self.toggle_memory);box.addWidget(self.memory_check)
         self.memory_state=label('', 'muted');box.addWidget(self.memory_state);self.memory_column.addWidget(automatic)
@@ -113,7 +114,7 @@ class AutonomyPanel(QDialog):
         actions=QHBoxLayout();root.addLayout(actions)
         actions.addWidget(button('Revisar incidente selecionado',self.review_incident));actions.addStretch()
         self.evidence=QListWidget();self.evidence.setAccessibleName('Histórico de execuções');root.addWidget(self.evidence,1)
-        startup=QFrame();startup.setProperty('role','card');box=QVBoxLayout(startup)
+        startup=QFrame();startup.setProperty('role','card');make_card(startup);box=QVBoxLayout(startup)
         box.addWidget(label('Inicialização com Windows','section'))
         box.addWidget(label('Inicia na bandeja, sem ligar o microfone automaticamente.','muted'))
         controls=QHBoxLayout();box.addLayout(controls)
@@ -284,18 +285,20 @@ class AutonomyPanel(QDialog):
             for app in data['apps']:
                 state=data['app_states'][app.id];card=self.app_cards.get(app.id)
                 if card is None:
-                    card=ExpandableRow(app.id,app.name,'Sem confirmação',True)
+                    card=ExpandableRow(app.id,app.name,'Sem confirmação',True,led=True)
+                    card.led.toggled.connect(lambda value,key=app.id:self.enable_app(key,value))
                     card.selected.connect(lambda identifier:self.select_row('apps',identifier))
                     card.check.toggled.connect(lambda value,key=app.id:self.toggle_app(key,value))
                     card.remove.clicked.connect(lambda _=False,key=app.id:self.remove_app(key))
                     card.add_action('Abrir',lambda _=False,key=app.id:self.open_app(key))
                     card.add_action('Editar apelidos',lambda _=False,key=app.id:self.edit_aliases(key))
-                    self.app_cards[app.id]=card;self.app_column.addWidget(card);self.icons.fill(card.icon,app.path)
+                    self.app_cards[app.id]=card;self.app_column.addWidget(card);self.icons.fill(card.icon,app.path,name=app.name)
                 count=state['verified_openings']
                 counted='1 abertura verificada' if count==1 else f'{count} aberturas verificadas'
                 card.title.setText(app.name);card.subtitle.setText(state['title']+' · '+counted)
                 card.info.setText('Executável: '+app.path+'\nApelidos: '+(', '.join(app.aliases) or 'nenhum')+
                     '\n\n'+state['detail']);self._set_check(card.check,state)
+                card.set_enabled(app.enabled)
                 card.expand(self.expanded['apps']==app.id)
             self._render_routines(data)
             self.destination.setText(data['memory_root'] or 'Selecione a área temporária já autorizada.')
@@ -379,6 +382,11 @@ class AutonomyPanel(QDialog):
             self.notify('Ainda não é possível ativar esta autorização.\n'+state['detail'])
             return True
         return False
+
+    def enable_app(self,identifier,value):
+        """Bolinha do aplicativo: desligado, o Therion não o abre. Só restringe; não cria permissão."""
+        if self._rendering or not self.snapshot:return
+        self.action(lambda:self.catalog.set_enabled(identifier,value))
 
     def toggle_app(self,identifier,value):
         if self._rendering or not self.snapshot:return

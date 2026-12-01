@@ -333,7 +333,8 @@ def test_activity_windows_start_minimized_and_preserve_content_on_reopen(window)
     assert all(widget.isHidden() or not widget.geometry().intersects(panel.geometry()) for widget in d.home_copy)
     QTest.keyClick(panel,Qt.Key_Escape)
     QApplication.processEvents()
-    assert panel.isHidden() and all(not widget.isHidden() for widget in d.home_copy)
+    # Tema HUD: sem legenda sob a orbe; a resposta fica no mini chat "Conversa".
+    assert panel.isHidden() and any('Resposta que deve continuar' in r.text.text() for r in d.live_chat.rows)
     assert d.last_response.toPlainText()==response and d.constellation.focus_rect==focus
 
 
@@ -425,8 +426,9 @@ def test_panel_headers_keep_content_outside_navigation_and_composer(window,key):
     d=window._dashboard;settle(lambda:not d.workers)
     panel=d.workspace.open(key);d._arrange_scene()
     assert d.panel_opening_rect().contains(panel.geometry())
-    # Layout gaveta: colada na barra da direita e ao lado do campo, sem cobri-lo.
-    assert panel.geometry().right()<d.nav.geometry().left() and panel.x()>d.composer.geometry().right()
+    # Tema HUD: entre o menu (esquerda) e a coluna direita, ao lado do campo, sem cobri-lo.
+    assert panel.x()>d.nav.geometry().right() and panel.geometry().right()<d.right_column.geometry().left()
+    assert not panel.geometry().intersects(d.composer.geometry())   # tema HUD: o chat fica no centro, a janela para acima dele
     assert not panel.manually_placed
 
 
@@ -547,7 +549,7 @@ def test_agenda_uses_main_panel_and_preserves_home_response(window):
     assert d.last_response.toPlainText()=='Resposta preservada'
     # Layout gaveta: a legenda sob a orbe pode ficar visível, mas nunca por baixo da gaveta.
     assert d.response_preview.isHidden() or not d.response_preview.geometry().intersects(panel.geometry())
-    d.navigate(0);assert not d.response_preview.isHidden()
+    d.navigate(0);assert any('Resposta preservada' in r.text.text() for r in d.live_chat.rows)   # tema HUD: no mini chat
 
 
 def test_singularity_mail_shortcut_opens_mail_window_and_preserves_draft(window):
@@ -584,7 +586,7 @@ def test_drawer_slides_in_from_the_right_and_stops_at_its_place(window, monkeypa
     assert panel.geometry()==target
     # Com a orbe no espaço livre, à esquerda da gaveta.
     settle(lambda:d.orb_transition.state()==d.orb_transition.State.Stopped)
-    assert d.constellation.focus_rect.right()<target.left()
+    assert d.constellation.focus_rect.center().x()<target.left()   # tema HUD: a orbe passa por trás da janela
     panel.dismiss();d.reduced.setChecked(True)
     panel=d.workspace.open('calendar')
     assert getattr(panel,'_slide',None) is None or panel._slide.state()==panel._slide.State.Stopped
@@ -599,10 +601,10 @@ def test_compact_mode_shrinks_to_a_small_window_and_returns_to_the_same_place(wi
     assert d.compact and window.width()==420 and window.height()<=640
     assert d.compact_button.accessibleName()=='Voltar ao tamanho normal'
     for hidden in (d.nav,d.search,d.status_pill,d.organize_button,d.fullscreen_button):assert hidden.isHidden()
-    assert not d.compact_bar.isHidden() and d.compact_shortcuts['tasks'][0].text()=='3  tarefas'
+    assert not d.compact_bar.isHidden() and d.compact_shortcuts['tasks'][0].text()=='TAREFAS  3'   # tema HUD: nome em caixa alta e o número depois
     assert d.rect().contains(d.composer.geometry()) and d.rect().contains(d.compact_bar.geometry())
-    assert d.compact_bar.geometry().bottom()<d.composer.y()
-    assert d.constellation.focus_rect is not None and d._orb_target.bottom()<d.compact_bar.y()
+    assert d.composer.geometry().bottom()<d.compact_bar.y()   # compacto aprovado: atalhos embaixo do chat
+    assert d.constellation.focus_rect is not None and d._orb_target.bottom()<d.composer.y()
     panel=d.workspace.open('tasks');d._arrange_scene()
     assert d.rect().contains(panel.geometry()) and d.compact_bar.isHidden()   # a seção cobre a janela
     panel.dismiss();QApplication.processEvents()
@@ -617,9 +619,8 @@ def test_compact_mode_keeps_caption_shortcuts_and_open_section_clear_of_the_comp
     d=window._dashboard;settle(lambda:not d.workers)
     window._append('Therion','Resposta de exemplo com duas linhas para caber na legenda do modo compacto.')
     d.set_compact(True);QApplication.processEvents();d._arrange_scene()
-    assert not d.response_preview.isHidden()
-    assert d.response_preview.geometry().bottom()<d.compact_bar.y()
-    assert d.compact_bar.geometry().bottom()<d.composer.y()
+    assert d.last_response.toPlainText()   # tema HUD: sem legenda no compacto; a resposta continua guardada
+    assert d.composer.geometry().bottom()<d.compact_bar.y()   # compacto aprovado: atalhos embaixo do chat
     panel=d.workspace.open('tasks');d._arrange_scene()
     assert panel.geometry().bottom()<d.composer.y() and panel.y()>=56
     d.set_compact(False)
@@ -646,14 +647,13 @@ def test_sections_open_side_by_side_and_close_on_second_click(window):
     d=window._dashboard;settle(lambda:not d.workers)
     d.navigate(1);d.navigate(2);d.navigate(3);QApplication.processEvents()
     chat,agenda,tasks=(d.workspace.panels[k] for k in ('conversations','calendar','tasks'))
-    assert d.workspace.visible_keys()==['conversations','calendar','tasks']
-    # O primeiro fica junto da barra; cada novo abre à esquerda, sem sobrepor.
-    assert tasks.geometry().right()<agenda.geometry().left() and agenda.geometry().right()<chat.geometry().left()
-    assert all(d.nav_buttons[i].property('windowOpen') for i in (1,2,3))
+    # Tema HUD: no máximo 2 janelas; a 3ª recolhe a mais antiga. A mais nova abre à esquerda, sem sobrepor.
+    assert d.workspace.visible_keys()==['calendar','tasks'] and chat.window_state=='minimized'
+    assert tasks.geometry().right()<agenda.geometry().left()
+    assert all(d.nav_buttons[i].property('windowOpen') for i in (2,3))
     d.navigate(2);QApplication.processEvents()
     assert agenda.isHidden() and agenda.window_state=='closed' and not d.nav_buttons[2].property('windowOpen')
-    assert d.workspace.visible_keys()==['conversations','tasks']
-    assert tasks.geometry().right()<chat.geometry().left()
-    d.navigate(1);d.navigate(3);assert d.workspace.visible_keys()==[]
+    assert d.workspace.visible_keys()==['tasks']
+    d.navigate(3);assert d.workspace.visible_keys()==[]
     d.navigate(2);assert d.workspace.visible_keys()==['calendar'] and agenda.geometry()==d.panel_opening_rect()
 

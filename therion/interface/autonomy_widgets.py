@@ -5,53 +5,15 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt,Signal,QTimer,QFileInfo,QEvent
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QFrame,QLabel,QVBoxLayout,QHBoxLayout,QToolButton,
+from PySide6.QtWidgets import (QAbstractButton,QFrame,QLabel,QVBoxLayout,QHBoxLayout,QToolButton,
     QCheckBox,QWidget,QFileIconProvider,QStyle,QDialog,QLineEdit,QPushButton,
     QScrollArea,QGridLayout,QSizePolicy)
 from shiboken6 import isValid
+from .hud_shape import make_card
 from .surface_dialogs import Dialog as QDialog
 
 
-PANEL_STYLE='''
-QDialog { background:#09090F; color:#F1F0F7; font-family:"Segoe UI"; font-size:13px; }
-QWidget { color:#F1F0F7; font-family:"Segoe UI"; font-size:13px; }
-QLabel { background:transparent; }
-QLabel[role="title"] { font-size:22px; font-weight:600; }
-QLabel[role="muted"] { color:#B5B1C5; }
-QLabel[role="section"] { font-size:14px; font-weight:600; }
-QLabel[role="notice"] { color:#A084E3; padding:10px; background:#14131E; border-radius:8px; }
-QListWidget#navigation { background:transparent; border:none; outline:none; }
-QListWidget#navigation::item { padding:13px 10px; border-radius:7px; margin:3px 0; }
-QListWidget#navigation::item:selected { background:#1C1430; color:#A387E8; }
-QListWidget#navigation::item:hover { background:#14131E; }
-QListWidget#navigation:focus { border:1px solid #4C22B4; border-radius:7px; }
-QFrame[role="card"] { background:rgba(20,19,30,184); border:1px solid rgba(255,255,255,23); border-radius:14px; }
-QFrame[role="card"][selected="true"],QFrame[role="card"][chosen="true"] { border:1px solid #4C22B4; background:#14131E; }
-QFrame[role="card"]:focus { border:1px solid #6536D9; }
-QPushButton,QToolButton { background:#14131E; border:1px solid #302B3D; border-radius:10px; padding:6px 12px; }
-QPushButton:hover,QToolButton:hover { background:#2C2739; border-color:#666; }
-QPushButton:focus,QToolButton:focus,QLineEdit:focus,QCheckBox:focus { border:1px solid #6536D9; }
-QPushButton[primary="true"] { background:#6536D9; color:#111; border:none; font-weight:600; }
-QPushButton[primary="true"]:hover { background:#7F58DF; }
-QPushButton:disabled,QToolButton:disabled { color:#777; background:#14131E; }
-QPushButton[role="rowtitle"] { text-align:left; background:transparent; border:none; padding:0; font-weight:600; font-size:14px; }
-QPushButton[role="rowtitle"]:focus { border:1px solid #6536D9; }
-QLabel[role="rowtitle"] { font-weight:600; font-size:14px; }
-QToolButton[role="remove"] { background:transparent; border:none; color:#aaa; font-size:17px; padding:2px 9px; }
-QToolButton[role="remove"]:hover { color:#B49EEC; background:#211935; }
-QCheckBox { spacing:7px; background:transparent; padding:3px; }
-QCheckBox::indicator { width:17px; height:17px; border:1px solid #777; border-radius:4px; background:#14131E; }
-QCheckBox::indicator:checked { background:#6536D9; border:1px solid #AA90EA; image:url("__CHECK_ICON__"); }
-QCheckBox::indicator:disabled { border-color:#444; }
-QLineEdit,QTimeEdit,QComboBox { background:#14131E; border:1px solid #373147; border-radius:6px; padding:7px; }
-QScrollArea { background:transparent; border:none; }
-QScrollArea>QWidget>QWidget { background:transparent; }
-QStackedWidget { background:transparent; }
-QScrollBar:vertical { width:9px; background:#09090F; }
-QScrollBar::handle:vertical { background:#444; border-radius:4px; min-height:30px; }
-QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
-QScrollBar::add-page,QScrollBar::sub-page { background:transparent; }
-'''.replace('__CHECK_ICON__',Path(__file__).with_name('autonomy_check.svg').as_posix())
+from .surface_dialogs import SURFACE_STYLE as PANEL_STYLE   # um tema só para janelas e diálogos
 
 
 def label(text='',role=None):
@@ -72,6 +34,58 @@ def scroll_column():
     return area,content,layout
 
 
+def app_icon(path, name):
+    """Ícone do .exe; sem ícone (ou sem arquivo), um quadrado com a inicial. Devolve (ícone, inicial ou '')."""
+    from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QFont
+    if path and Path(path).is_file():
+        icon = QFileIconProvider().icon(QFileInfo(str(path)))
+        if not icon.isNull():
+            return icon, ''
+    letter = (str(name).strip()[:1] or '?').upper()
+    pixmap = QPixmap(64, 64); pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap); p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor('#1f6f86'), 2)); p.setBrush(QColor('#0f1a24')); p.drawRect(2, 2, 60, 60)
+    font = QFont('Bahnschrift'); font.setPixelSize(30); font.setWeight(QFont.DemiBold); p.setFont(font)
+    p.setPen(QColor('#3fd8ff')); p.drawText(pixmap.rect(), Qt.AlignCenter, letter); p.end()
+    return QIcon(pixmap), letter
+
+
+class LedToggle(QAbstractButton):
+    """Bolinha liga/desliga: ligada fica verde com brilho que pulsa devagar (2,6 s); desligada, apagada."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from PySide6.QtCore import QVariantAnimation
+        self.setCheckable(True); self.setChecked(True); self.setFixedSize(24, 24); self.setCursor(Qt.PointingHandCursor)
+        self._glow = 0.
+        self._pulse = QVariantAnimation(self); self._pulse.setStartValue(0.); self._pulse.setKeyValueAt(.5, 1.)
+        self._pulse.setEndValue(0.); self._pulse.setDuration(2600); self._pulse.setLoopCount(-1)
+        self._pulse.valueChanged.connect(self._set_glow)
+        self.toggled.connect(self._sync); self._sync(True)
+
+    def _set_glow(self, value):
+        self._glow = float(value); self.update()
+
+    def _sync(self, on):
+        self.setToolTip('Ligado · clique para desligar' if on else 'Desligado · clique para ligar')
+        self.setAccessibleName('Ligado' if on else 'Desligado')
+        self._pulse.start() if on else self._pulse.stop()
+        self.update()
+
+    def paintEvent(self, event):
+        from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient
+        from PySide6.QtCore import QPointF
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        c = QPointF(self.width()/2, self.height()/2)
+        if self.isChecked():
+            halo = QRadialGradient(c, 6+4*self._glow)
+            halo.setColorAt(0, QColor(95, 227, 161, 110)); halo.setColorAt(1, QColor(95, 227, 161, 0))
+            p.setPen(Qt.NoPen); p.setBrush(halo); p.drawEllipse(c, 6+4*self._glow, 6+4*self._glow)
+            p.setPen(QPen(QColor('#9ff0c8'), 1)); p.setBrush(QColor('#5fe3a1'))
+        else:
+            p.setPen(QPen(QColor('#33505f'), 1)); p.setBrush(QColor('#24394a'))
+        p.drawEllipse(c, 6, 6); p.end()
+
+
 class IconCache(QWidget):
     """Ícones nativos carregados um por evento, exclusivamente na thread Qt."""
     def __init__(self,parent):
@@ -79,8 +93,11 @@ class IconCache(QWidget):
         self.provider=QFileIconProvider();self.cache={};self.pending=[];self.scheduled=False
         self.fallback=parent.style().standardIcon(QStyle.SP_ComputerIcon)
 
-    def fill(self,target,path,size=32):
-        key=os.path.normcase(str(path));target.setPixmap(self.cache.get(key,self.fallback).pixmap(size,size))
+    def fill(self,target,path,size=32,name=''):
+        key=os.path.normcase(str(path))
+        if name and not Path(key).is_file():
+            target.setPixmap(app_icon(key,name)[0].pixmap(size,size));return   # sem .exe: quadrado com a inicial
+        target.setPixmap(self.cache.get(key,self.fallback).pixmap(size,size))
         if key not in self.cache:
             self.pending.append((weakref.ref(target),key,size))
             if not self.scheduled:self.scheduled=True;QTimer.singleShot(0,self.pump)
@@ -102,8 +119,8 @@ class IconCache(QWidget):
 class ExpandableRow(QFrame):
     selected=Signal(str)
 
-    def __init__(self,identifier,title,check_text='',remove=False,parent=None):
-        super().__init__(parent);self.identifier=identifier;self.pinned_details=False;self.setProperty('role','card')
+    def __init__(self,identifier,title,check_text='',remove=False,parent=None,*,led=False):
+        super().__init__(parent);self.identifier=identifier;self.pinned_details=False;self.setProperty('role','card');make_card(self)
         self.expandable=bool(check_text or remove)
         self.setProperty('selected',False);self.setFocusPolicy(Qt.StrongFocus if self.expandable else Qt.NoFocus)
         root=QVBoxLayout(self);root.setContentsMargins(14,12,14,12);root.setSpacing(10)
@@ -121,6 +138,10 @@ class ExpandableRow(QFrame):
         if self.expandable:
             self.subtitle.installEventFilter(self);self.icon.installEventFilter(self)
         else:self.icon.hide()
+        self.led=None
+        if led:
+            self.led=LedToggle(self);header.addWidget(self.led)
+            self.led.toggled.connect(self._show_enabled)
         self.check=QCheckBox(check_text,self);self.check.setVisible(bool(check_text))
         self.check.setAccessibleName(check_text+' — '+title);header.addWidget(self.check)
         self.remove=QToolButton(self);self.remove.setText('×');self.remove.setProperty('role','remove')
@@ -132,6 +153,21 @@ class ExpandableRow(QFrame):
         self.body_layout.addWidget(self.info)
         self.actions=QHBoxLayout();self.actions.setSpacing(8);self.actions.addStretch()
         self.body_layout.addLayout(self.actions)
+
+    def set_enabled(self,on):
+        """Mostra o aplicativo ligado ou desligado sem emitir o clique (o painel decide a gravação)."""
+        if self.led is not None:
+            self.led.blockSignals(True);self.led.setChecked(bool(on));self.led.blockSignals(False);self.led._sync(bool(on))
+        self._show_enabled(bool(on))
+
+    def _show_enabled(self,on):
+        self.setProperty('off',not on)
+        for widget in (self.title,self.subtitle,self.icon):
+            effect=None
+            if not on:
+                from PySide6.QtWidgets import QGraphicsOpacityEffect
+                effect=QGraphicsOpacityEffect(widget);effect.setOpacity(.4)
+            widget.setGraphicsEffect(effect)
 
     def add_action(self,text,callback):
         action=button(text,callback);self.actions.insertWidget(self.actions.count()-1,action);return action
@@ -165,7 +201,7 @@ class BatchReview(QDialog):
         root.addWidget(label('Confira nomes e apelidos. Aberturas continuarão exigindo confirmação.','muted'))
         area,_,column=scroll_column();root.addWidget(area,1);self.fields=[]
         for row in rows:
-            frame=QFrame();frame.setProperty('role','card');box=QVBoxLayout(frame)
+            frame=QFrame();frame.setProperty('role','card');make_card(frame);box=QVBoxLayout(frame)
             name=QLineEdit(row['name']);name.setAccessibleName('Nome do aplicativo')
             aliases=QLineEdit(', '.join(row.get('aliases',())));aliases.setPlaceholderText('Apelidos separados por vírgula')
             aliases.setAccessibleName('Apelidos de '+row['name'])
@@ -212,7 +248,7 @@ class BatchReview(QDialog):
 
 class GalleryTile(QFrame):
     def __init__(self,row,registered,icons,changed):
-        super().__init__();self.row=row;self.setProperty('role','card');self.setProperty('chosen',False)
+        super().__init__();self.row=row;self.setProperty('role','card');make_card(self);self.setProperty('chosen',False)
         self.setMinimumWidth(145);box=QVBoxLayout(self);box.setContentsMargins(12,12,12,12)
         top=QHBoxLayout();box.addLayout(top)
         image=QLabel();image.setFixedSize(40,40);icons.fill(image,row['path'],40);top.addWidget(image);top.addStretch()

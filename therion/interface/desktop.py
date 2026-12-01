@@ -62,6 +62,7 @@ _BG_SECONDARY = "#0e0e0e"
 _BG_INPUT = "#1a1a1a"
 _ACCENT = "#f97316"
 _ACCENT_HOVER = "#fb923c"
+_THERION_LABEL = "#fb923b"   # igual ao laranja no visual clássico; o tema HUD troca por ciano
 _BORDER = "#1f1f1f"
 _TEXT_PRIMARY = "#f5f5f5"
 _TEXT_SECONDARY = "#cfcfcf"
@@ -307,6 +308,28 @@ class _ConfirmationWorker(QThread):
                 self.result = self._orchestrator.confirm_and_execute(self._plan, confirmed=self._confirmed)
         except Exception:
             self.failed = True
+
+
+_ACTION_STATUSES = {'success', 'executed_simulated', 'awaiting_confirmation'}
+_ACTION_WORDS = (('criar evento', 'preparou evento na Agenda'), ('calendário', 'consultou Agenda'),
+                 ('agenda', 'consultou Agenda'), ('planejar dia', 'montou o plano do dia'),
+                 ('segundo cérebro', 'consultou o Segundo Cérebro'), ('nota', 'consultou o Segundo Cérebro'),
+                 ('tarefa', 'consultou Tarefas'), ('e-mail', 'consultou E-mails'), ('gmail', 'consultou E-mails'))
+
+
+def action_line(intent) -> str:
+    """Texto curto do que o pedido fez, para a linha '◇' embaixo da resposta; '' quando não há o que dizer."""
+    action = str(getattr(intent, 'action', '') or '').lower()
+    if action == 'abrir aplicativo':
+        target = str(getattr(intent, 'target', '') or '').strip()
+        return 'abriu ' + target if target else ''
+    return next((text for word, text in _ACTION_WORDS if word in action), '')
+
+
+def _action_kwargs(result) -> dict:
+    """Só passa a linha '◇' quando há o que dizer (quem troca _append nos testes recebe 2 argumentos)."""
+    line = action_line(result.intent) if result.status in _ACTION_STATUSES else ''
+    return {'action': line} if line else {}
 
 
 class MainWindow(QMainWindow):
@@ -1175,6 +1198,8 @@ class MainWindow(QMainWindow):
         constellation = getattr(self._dashboard, 'constellation', None)
         if constellation is not None:
             constellation.set_game(on)   # arcos e núcleo vermelhos também no painel
+        if self._dashboard is not None and hasattr(self._dashboard, 'set_game_palette'):
+            self._dashboard.set_game_palette(on)   # tema HUD: o ciano do painel vira vermelho
         if on:
             self._unload_model()
             if not self._reminder_timer.isActive():
@@ -1695,7 +1720,7 @@ class MainWindow(QMainWindow):
             dashboard.refresh('calendar')
         self._last_agent_response_status=result.status
         if dashboard is not None:dashboard._skip_response_refresh=result.ui_action=='open_briefing'
-        self._append("Therion", result.message)
+        self._append("Therion", result.message, **_action_kwargs(result))
         if result.ui_action=='focus':   # depois da resposta: o resumo de um foco encerrado vem em seguida
             self._apply_focus(result.ui_payload or {})
         self._speech_text = result.speech_message or result.message
@@ -1818,7 +1843,7 @@ class MainWindow(QMainWindow):
         if dashboard is not None and result.status == 'success':
             dashboard.refresh('calendar')
         self._conversation_awaiting_response = False
-        self._append("Therion", result.message)
+        self._append("Therion", result.message, **_action_kwargs(result))
         self._speech_text = result.speech_message or result.message
         MainWindow._log_result(self, result)
         orbe_state = _ORBE_STATUS_MAP.get(result.status, "idle")
@@ -1846,7 +1871,7 @@ class MainWindow(QMainWindow):
         self._command_started_at = None
         log.result(spoken=getattr(self, '_speech_text', None), status=result.status, route=route, seconds=seconds)
 
-    def _append(self, sender: str, text: str) -> None:
+    def _append(self, sender: str, text: str, action: str = '') -> None:
         """Adiciona mensagem ao histórico com formatação visual diferenciada.
 
         Segurança: todo conteúdo de texto é escapado via html.escape()
@@ -1893,7 +1918,7 @@ class MainWindow(QMainWindow):
                 'style="margin:8px 0;"><tr>'
                 '<td align="left">'
                 '<span style="'
-                "color:" + _ACCENT_HOVER + ";"
+                "color:" + _THERION_LABEL + ";"
                 "font-size:11px;"
                 "font-weight:bold;"
                 '">Therion</span><br>'
@@ -1912,6 +1937,9 @@ class MainWindow(QMainWindow):
                 '</td></tr></table>'
             )
 
+        if action and sender != 'Você':   # linha discreta do que ele consultou/fez (tema HUD)
+            block += ('<div style="color:' + _THERION_LABEL + ';font-size:11px;margin:0 0 6px 4px;">◇ '
+                      + html.escape(action) + '</div>')
         dashboard = getattr(self, '_dashboard', None)
         if dashboard is not None and dashboard.active:
             from .design_system import history_html
@@ -2057,14 +2085,34 @@ class MainWindow(QMainWindow):
             return []
         return [name for app in catalog.entries() for name in (app.name, *app.aliases)]
 
+    def _talk_label(self, on: bool) -> str:
+        """Texto do botão de conversa contínua: curto no painel HUD (o campo de digitar precisa caber)."""
+        dashboard = getattr(self, '_dashboard', None)
+        if dashboard is not None and dashboard.active:
+            return 'Encerrar' if on else 'Voz'
+        return 'Encerrar conversa' if on else 'Conversar por voz'
+
+    @property
+    def mic_muted(self) -> bool:
+        return getattr(self, '_mic_muted', False)
+
+    def set_mic_muted(self, on: bool) -> None:
+        """Microfone mudo: nenhuma captura começa até religar. Não fica salvo entre aberturas."""
+        self._mic_muted = bool(on)
+        if self._mic_muted:
+            self._end_conversation()
+        button = getattr(getattr(self, '_dashboard', None), 'mute_button', None)
+        if button is not None and button.isChecked() != self._mic_muted:
+            button.blockSignals(True); button.setChecked(self._mic_muted); button.blockSignals(False); button.update()
+
     def _on_voice_pressed(self) -> None:
         """Botão pressionado: inicia captura se o pipeline estiver pronto.
 
-        Gates: não inicia se `_processing` ou `_pending_plan` ativo.
+        Gates: não inicia se `_processing` ou `_pending_plan` ativo, nem com o microfone mudo.
         """
         self._end_conversation()
         self._stop_speech()
-        if self._voice_pipeline is None:
+        if self._voice_pipeline is None or self.mic_muted:
             return
         if self._processing or self._pending_plan is not None:
             return
@@ -2485,7 +2533,7 @@ class MainWindow(QMainWindow):
         self._begin_preparation()
         self._conversation_primed = False
         self._orchestrator.voice_conversation = True
-        self._conversation_button.setText('Encerrar conversa')
+        self._conversation_button.setText(self._talk_label(True))
         self._voice_button.hide()
         self._conversation_label.setText('Preparando voz e IA…')
         self._speech_output.keep_warm = True
@@ -2589,7 +2637,7 @@ class MainWindow(QMainWindow):
         self._try_conversation_listen()
 
     def _try_conversation_listen(self):
-        if not getattr(self, '_conversation_mode', False):
+        if not getattr(self, '_conversation_mode', False) or self.mic_muted:
             return
         delay = self._conversation_listen_after - time.monotonic()
         if delay > 0:
@@ -2737,7 +2785,7 @@ class MainWindow(QMainWindow):
             self._voice_pipeline.cancel()
             self._voice_pipeline.set_fast_mode(False)
         self._speech_output.release()
-        self._conversation_button.setText('Conversar por voz')
+        self._conversation_button.setText(self._talk_label(False))
         self._voice_button.show()
         self._conversation_label.setText('')
         if not self._processing and self._pending_plan is None:

@@ -119,47 +119,95 @@ def _size_text(used, total, missing='indisponível'):
     return missing if used is None or not total else f'{_gb(used)} de {_gb(total)}'
 
 
+AMBER_FROM = .85   # barras e aviso ficam âmbar a partir de 85%
+
+
+def health_title(reading):
+    """Aviso do título: 'DISCO C: QUASE CHEIO!' com o disco a 85% ou mais; senão ''."""
+    free, total = reading.get('c_free'), reading.get('c_total')
+    if free is None or not total:
+        return ''
+    return 'DISCO C: QUASE CHEIO!' if 1 - free / total >= AMBER_FROM else ''
+
+
+class SegmentBar(QWidget):
+    """Barra de 20 segmentos: ciano, âmbar a partir de 85%; sem leitura, todos apagados."""
+    COUNT = 20
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(10); self.setMinimumWidth(120)
+        self.lit, self.tone = 0, 'accent'
+
+    def set_value(self, fraction):
+        if fraction is None or fraction != fraction:
+            self.lit, self.tone = 0, 'accent'
+        else:
+            fraction = min(max(float(fraction), 0.), 1.)
+            self.lit = round(fraction * self.COUNT)
+            self.tone = 'amber' if fraction >= AMBER_FROM else 'accent'
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        gap = 3; width = (self.width() - gap * (self.COUNT - 1)) / self.COUNT
+        on = QColor('#ff9a3c' if self.tone == 'amber' else '#3fd8ff'); off = QColor('#1c2b36')
+        for i in range(self.COUNT):
+            p.fillRect(QRect(round(i * (width + gap)), 0, max(1, round(width)), self.height()), on if i < self.lit else off)
+        p.end()
+
+
 class _Panel(QFrame):
-    def __init__(self):
+    def __init__(self, on_open_main=None):
         super().__init__()
+        from PySide6.QtWidgets import QHBoxLayout, QPushButton
+        from .hud_shape import make_card
+        from .design_system import COMPONENT_STYLE
         _floating(self)
         self.setObjectName('panel')
-        self.setFixedWidth(320)
-        self.setStyleSheet('QFrame#panel {' + GLASS + '} QLabel { border: none; background: transparent; }'
-                           ' QProgressBar { border: none; background: rgba(255,255,255,23); border-radius: 3px;'
-                           ' max-height: 6px; } QProgressBar::chunk { background: #A78BFA; border-radius: 3px; }')
+        self.setFixedWidth(360)
+        make_card(self, cut=12, accent_len=72)
+        self.setStyleSheet(COMPONENT_STYLE + 'QFrame#panel { background: transparent; border: 0; }'
+                           ' QLabel { border: none; background: transparent; color: #dbe7ef; font-size: 12px; }'
+                           ' QLabel#head { font-size: 11px; color: #dbe7ef; font-weight: 600; letter-spacing: 3px; }'
+                           ' QLabel#alert { font-size: 11px; color: #ff9a3c; font-weight: 600; letter-spacing: 2px; }'
+                           ' QLabel#sub { font-size: 10px; color: #3b5160; letter-spacing: 2px; margin-top: 8px; }')
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(4)
-        title = QLabel('SAÚDE DO PC')
-        title.setStyleSheet('font-size: 11px; color: #8E89A6;')
-        layout.addWidget(title)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(6)
+        head = QHBoxLayout()
+        title = QLabel('SAÚDE DO PC'); title.setObjectName('head'); head.addWidget(title); head.addStretch()
+        self.alert = QLabel(''); self.alert.setObjectName('alert'); head.addWidget(self.alert)
+        layout.addLayout(head)
         self.rows, self.bars = {}, {}
         for key, name in (('ram', 'RAM'), ('vram', 'VRAM'), ('commit', 'Memória virtual'), ('c', 'Disco C')):
             row = QLabel(name)
             layout.addWidget(row)
             self.rows[key] = (row, name)
-            self.bars[key] = QProgressBar(maximum=1000, textVisible=False)
+            self.bars[key] = SegmentBar()
             layout.addWidget(self.bars[key])
         self.tops = {}
-        for key, name in (('top_ram', 'Quem mais usa RAM'), ('top_vram', 'Quem mais usa VRAM')):
-            head = QLabel(name)
-            head.setStyleSheet('font-size: 11px; color: #8E89A6; margin-top: 8px;')
+        for key, name in (('top_ram', 'QUEM MAIS USA RAM'), ('top_vram', 'QUEM MAIS USA VRAM')):
+            head = QLabel(name); head.setObjectName('sub')
             layout.addWidget(head)
             self.tops[key] = QLabel('lendo…')
             layout.addWidget(self.tops[key])
+        buttons = QHBoxLayout(); buttons.setSpacing(8); layout.addSpacing(6); layout.addLayout(buttons)
+        self.free_button = QPushButton('LIBERAR ESPAÇO RÁPIDO'); self.free_button.setEnabled(False)
+        self.free_button.setToolTip('Ainda não ligado: falta escolher o que pode ser apagado com segurança.')
+        self.open_button = QPushButton('ABRIR THERION')
+        self.open_button.clicked.connect(lambda: on_open_main and on_open_main())
+        buttons.addWidget(self.free_button); buttons.addWidget(self.open_button)
 
     def show_reading(self, reading, partial=False):
         """`partial`: a leitura completa ainda não chegou, então o que falta é 'lendo…', não 'indisponível'."""
         missing = 'lendo…' if partial else 'indisponível'
-        def line(key, text, fraction, amber=False):
+        def line(key, text, fraction):
             label, name = self.rows[key]
             label.setText(f'{name}  ·  {text}')
-            label.setStyleSheet('color: #F2B544;' if amber else '')
-            if key in self.bars:
-                self.bars[key].setStyleSheet('QProgressBar::chunk { background: #F2B544; border-radius: 3px; }' if amber else '')
-            if key in self.bars:
-                self.bars[key].setValue(round(1000 * min(max(fraction or 0, 0), 1)))
+            known = fraction is not None and text not in ('lendo…', 'indisponível')
+            self.bars[key].set_value(fraction if known else None)
+            label.setStyleSheet('color: #ff9a3c;' if self.bars[key].tone == 'amber' else '')
         line('ram', _size_text(reading.get('ram_used'), reading.get('ram_total'), missing), reading.get('ram'))
         temp = reading.get('gpu_temp')
         vram = _size_text(reading.get('vram_used'), reading.get('vram_total'), missing)
@@ -167,11 +215,12 @@ class _Panel(QFrame):
             vram += f' · {temp} °C'
         line('vram', vram, reading.get('vram'))
         used, total = reading.get('commit_used'), reading.get('commit_total')
-        line('commit', _size_text(used, total, missing), used / total if total and used is not None else 0)
+        line('commit', _size_text(used, total, missing), used / total if total and used is not None else None)
         free = reading.get('c_free')
         c_total = reading.get('c_total')
         line('c', missing if free is None else f'{_gb(free)} livres',
-             1 - free / c_total if free is not None and c_total else 0, amber=free is not None and free < 5 * 1024 ** 3)
+             1 - free / c_total if free is not None and c_total else None)
+        self.alert.setText(health_title(reading))
         for key, label in self.tops.items():
             rows = reading.get(key)
             label.setText('\n'.join(f'{name}  ·  {_gb(size)}' for name, size in rows or ())
@@ -192,7 +241,7 @@ class MiniOrb(QWidget):
         self._visual, self._busy, self._pending = 'idle', False, False
         self._thread, self._press, self._dragged = None, None, False
         self._quiet = self._game_hidden = self._dismissed = self._shut = False
-        self.panel = _Panel()
+        self.panel = _Panel(on_open_main=lambda: self._on_open_main and self._on_open_main())
         self.refresh_timer = QTimer(self)   # tempo real: a leitura dos contadores do Windows custa ~5 ms
         self.refresh_timer.setInterval(1000)
         self.refresh_timer.timeout.connect(self._request)

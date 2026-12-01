@@ -9,9 +9,9 @@ from therion.interface.design_system import COMPONENT_STYLE
 def test_free_windows_stay_clear_of_header_navigation_and_composer(window):
     d=scene(window);d.navigate(3);tasks=d.workspace.panels['tasks']
     drag(tasks.title_bar,-2000,-2000)
-    assert tasks.y()>=64 and tasks.x()>=8
+    assert tasks.y()>=64 and tasks.x()>d.nav.geometry().right()   # tema HUD: menu à esquerda
     drag(tasks.title_bar,3000,3000)
-    assert tasks.geometry().right()<d.nav.geometry().left()
+    assert tasks.geometry().right()<d.right_column.geometry().left()
     assert d.rect().contains(tasks.geometry())
 
 
@@ -121,7 +121,7 @@ def test_right_column_and_badges_on_wide_home(window):
     d=scene(window);d.navigate(0);d._arrange_scene();QApplication.processEvents()
     column=d.side_column()
     assert d.glance.isHidden() and not d.composer.geometry().intersects(d.nav.geometry())
-    assert d.response_preview.geometry().top()>d.hero_space.mapTo(d,d.hero_space.rect().bottomLeft()).y()
+    assert not hasattr(d,'satellites')   # sem Contexto, Modo, Tarefas e E-mails em volta da orbe (pedido de 30/11)
     d.set_badge('tasks',3);assert d.nav_badges['tasks'].text()=='3' and not d.nav_badges['tasks'].isHidden()
     d.set_badge('tasks',0);assert d.nav_badges['tasks'].isHidden()
-    assert not d.greeting_title.isHidden() and d.greeting_title.text()=='Como posso ajudar?'
+    assert d.greeting_title.isHidden()   # tema HUD: sem saudação sob a orbe

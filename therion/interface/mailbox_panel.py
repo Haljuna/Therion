@@ -15,13 +15,13 @@ BACKGROUND_SYNC_SECONDS=120
 ROW_DATA=Qt.UserRole+1
 
 
-MAIL_BACKGROUND='#09090f'
+MAIL_BACKGROUND='#0a1118'
 
 
 _WHITE=[f'[style*="{prop}{color}" i]' for prop in ('background-color:','background-color: ','background:','background: ')
     for color in ('#fff','white','rgb(255,255,255)','rgb(255, 255, 255)')]+[f'[bgcolor="{c}" i]' for c in ('#fff','#ffffff','white')]
 MAIL_THEME_CSS=('<style>html,body{background:'+MAIL_BACKGROUND+'!important}'+','.join(_WHITE)+'{background:transparent!important}'
-    '::-webkit-scrollbar{width:10px;background:transparent}::-webkit-scrollbar-thumb{background:#3a3550;border-radius:5px}</style>')
+    '::-webkit-scrollbar{width:10px;background:transparent}::-webkit-scrollbar-thumb{background:#2a3f4e;border-radius:0}</style>')
 
 
 def themed_mail_html(html):
@@ -69,26 +69,26 @@ class MailDelegate(QStyledItemDelegate):
         if not isinstance(row,dict):return super().paint(painter,option,index)
         painter.save();rect=option.rect
         selected=bool(option.state & QStyle.State_Selected)
-        if selected:painter.fillRect(rect,QColor('#1C1430'))
-        elif option.state & QStyle.State_MouseOver:painter.fillRect(rect,QColor(155,125,230,12))
-        if selected:painter.fillRect(QRect(rect.x(),rect.y()+9,3,rect.height()-18),QColor('#9574E5'))
+        if selected:painter.fillRect(rect,QColor('#123445'))
+        elif option.state & QStyle.State_MouseOver:painter.fillRect(rect,QColor(63,216,255,12))
+        if selected:painter.fillRect(QRect(rect.x(),rect.y()+9,3,rect.height()-18),QColor('#3fd8ff'))
         box=rect.adjusted(14,10,-12,-10);font=QFont(option.font);font.setPixelSize(12);font.setWeight(QFont.Normal)
-        painter.setFont(font);painter.setPen(QColor('#B5B1C5'))
+        painter.setFont(font);painter.setPen(QColor('#9fb7c7'))
         date=row.get('display_date','');date_width=min(108,painter.fontMetrics().horizontalAdvance(date)+10)
         painter.drawText(QRect(box.x(),box.y(),max(1,box.width()-date_width),18),Qt.AlignLeft|Qt.AlignVCenter,
             painter.fontMetrics().elidedText(sender_name(row['sender']),Qt.ElideRight,max(1,box.width()-date_width)))
-        painter.setPen(QColor('#B5B1C5'));painter.drawText(QRect(box.right()-date_width,box.y(),date_width,18),Qt.AlignRight|Qt.AlignVCenter,date)
+        painter.setPen(QColor('#9fb7c7'));painter.drawText(QRect(box.right()-date_width,box.y(),date_width,18),Qt.AlignRight|Qt.AlignVCenter,date)
         font.setPixelSize(14);font.setWeight(QFont.DemiBold if row.get('unread') else QFont.Medium);painter.setFont(font)
-        painter.setPen(QColor('#F1F0F7' if row.get('unread') else '#F1F0F7'))
+        painter.setPen(QColor('#dbe7ef' if row.get('unread') else '#9fb7c7'))
         subject=('● ' if row.get('unread') else '')+row['subject']
         painter.drawText(QRect(box.x(),box.y()+24,box.width(),22),Qt.AlignVCenter,
             painter.fontMetrics().elidedText(subject,Qt.ElideRight,box.width()))
-        font.setPixelSize(12);font.setWeight(QFont.Normal);painter.setFont(font);painter.setPen(QColor('#B5B1C5'))
+        font.setPixelSize(12);font.setWeight(QFont.Normal);painter.setFont(font);painter.setPen(QColor('#9fb7c7'))
         priority=mail_priority(row);prefix=(priority['label']+' · ') if priority['label'] else ''
         preview=prefix+' '.join(row.get('snippet','').split())
         painter.drawText(QRect(box.x(),box.y()+52,box.width(),18),Qt.AlignVCenter,
             painter.fontMetrics().elidedText(preview,Qt.ElideRight,box.width()))
-        painter.setPen(QPen(QColor(108,81,175,32),1));painter.drawLine(rect.left()+14,rect.bottom(),rect.right()-12,rect.bottom())
+        painter.setPen(QPen(QColor(42,63,78,255),1));painter.drawLine(rect.left()+14,rect.bottom(),rect.right()-12,rect.bottom())
         painter.restore()
 
 
@@ -143,8 +143,8 @@ class MailboxPanel(QWidget):
             QTextEdit#mailBody { font-size:14px; padding:17px; border-radius:10px; }
             QListWidget#mailList { padding:0; border-radius:10px; }
             QListWidget#mailList::item { padding:0; border:0; }
-            QLabel#mailSubject { font-size:17px; font-weight:600; color:#F1F0F7; }
-            QLabel#mailMeta { color:#B5B1C5; font-size:12px; }
+            QLabel#mailSubject { font-size:16px; font-weight:600; color:#dbe7ef; letter-spacing:1px; }
+            QLabel#mailMeta { color:#9fb7c7; font-size:12px; }
         ''')
         self.jobs={};self.pending={};self.generation=0;self.selection_epoch=0
         self.account=None;self.query='in:inbox';self.items=[];self.loaded_items=[];self.next_page=None;self.selected=None
@@ -181,19 +181,29 @@ class MailboxPanel(QWidget):
         for title,query in [('Essenciais','in:inbox'),('Caixa de entrada','in:inbox'),('Não lidos','in:inbox is:unread'),('Todos os e-mails','-in:trash -in:spam')]:self.filter.addItem(title,query)
         self.filter.setToolTip('Essenciais recolhe promoções e avisos sociais. Mensagens marcadas ou com possíveis prazos e ações são mantidas. Nenhuma mensagem é excluída.')
         self.filter.currentIndexChanged.connect(self.search)
-        tools.addWidget(self.filter)
+        tools.addWidget(self.filter);self.filter.hide()
+        self.filter_list=QListWidget();self.filter_list.setObjectName('mailFilters');self.filter_list.setFixedWidth(170)
+        self.filter_list.setAccessibleName('Pasta de e-mail')
+        for index in range(self.filter.count()):self.filter_list.addItem(self.filter.itemText(index).replace('Todos os e-mails','Todos'))
+        self.filter_list.setCurrentRow(self.filter.currentIndex())
+        self.filter_list.currentRowChanged.connect(lambda row:row>=0 and row!=self.filter.currentIndex() and self.filter.setCurrentIndex(row))
+        self.filter.currentIndexChanged.connect(lambda index:self.filter_list.currentRow()!=index and self.filter_list.setCurrentRow(index))
+        self.filter_list.setStyleSheet('QListWidget#mailFilters { background:transparent; border:0; border-right:1px solid #2a3f4e; }'
+            ' QListWidget#mailFilters::item { padding:10px 12px; border:0; border-left:2px solid transparent; color:#9fb7c7; letter-spacing:2px; font-size:11px; }'
+            ' QListWidget#mailFilters::item:selected { color:#3fd8ff; background:#12222e; border-left:2px solid #3fd8ff; }')
         self.search_field=QLineEdit();self.search_field.setPlaceholderText('Buscar por assunto, remetente ou palavra-chave…')
         self.search_field.setMaxLength(700);self.search_field.setAccessibleName('Buscar e-mails');self.search_field.returnPressed.connect(self.search)
         tools.addWidget(self.search_field,1);find=QPushButton('Buscar');self.find_button=find;find.clicked.connect(self.search);tools.addWidget(find);root.addLayout(tools)
         self.splitter=QSplitter(Qt.Horizontal)
-        left=QWidget();self.list_page=left;column=QVBoxLayout(left);column.setContentsMargins(0,0,0,0);column.setSpacing(8)
+        left=QWidget();self.list_page=left;outer=QHBoxLayout(left);outer.setContentsMargins(0,0,0,0);outer.setSpacing(0)
+        outer.addWidget(self.filter_list);column=QVBoxLayout();column.setContentsMargins(0,0,0,0);column.setSpacing(8);outer.addLayout(column,1)
         self.list=QListWidget();self.list.setObjectName('mailList');self.list.setAccessibleName('E-mails da consulta');self.list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.list.setItemDelegate(MailDelegate(self.list));self.list.setMouseTracking(True)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.list.currentRowChanged.connect(self.select_row);self.list.verticalScrollBar().valueChanged.connect(self.scrolled)
         column.addWidget(self.list,1)
         self.more=QPushButton('Carregar mais');self.more.clicked.connect(self.load_more);column.addWidget(self.more)
-        self.splitter.addWidget(left);left.setMinimumWidth(255)
+        self.splitter.addWidget(left);left.setMinimumWidth(255+170)
         right=QWidget();self.reader_page=right;reader=QVBoxLayout(right);reader.setContentsMargins(8,0,0,0);reader.setSpacing(8)
         self.back=QPushButton('← Voltar à lista');self.back.clicked.connect(self.show_list)
         self.back.hide();reader.addWidget(self.back)
@@ -206,7 +216,18 @@ class MailboxPanel(QWidget):
         self.sender.setTextInteractionFlags(Qt.TextSelectableByMouse);self.sender.setProperty('role','muted');reader.addWidget(self.sender)
         reading=QHBoxLayout();self.read_mode=QComboBox();self.read_mode.addItems(['Leitura limpa','Mensagem completa','Original (com imagens)']);self.web=None;self.read_mode.setCurrentIndex(2)
         self.read_mode.setAccessibleName('Modo de leitura do e-mail');self.read_mode.currentIndexChanged.connect(self._present_body)
-        reading.addWidget(self.read_mode);reading.addStretch();reader.addLayout(reading)
+        reading.addWidget(self.read_mode);self.read_mode.hide();reading.addStretch()
+        from PySide6.QtWidgets import QButtonGroup
+        self.read_buttons=QButtonGroup(self);self.read_buttons.setExclusive(True)
+        for index,text in enumerate(('Leitura limpa','Completa','Original')):
+            mode=QPushButton(text);mode.setCheckable(True);mode.setProperty('size','sm');mode.setObjectName('readMode')
+            mode.setStyleSheet('QPushButton#readMode { border:1px solid #2a3f4e; background:transparent; color:#9fb7c7; padding:5px 12px; }'
+                               ' QPushButton#readMode:checked { color:#3fd8ff; background:#12222e; border-color:#3fd8ff; }')
+            self.read_buttons.addButton(mode,index);reading.addWidget(mode)
+        self.read_buttons.button(self.read_mode.currentIndex()).setChecked(True)
+        self.read_buttons.idClicked.connect(self.read_mode.setCurrentIndex)
+        self.read_mode.currentIndexChanged.connect(lambda index:self.read_buttons.button(index).setChecked(True))
+        reader.addLayout(reading)
         self.content_note=QLabel('');self.content_note.setWordWrap(True);self.content_note.setTextFormat(Qt.PlainText)
         self.content_note.setProperty('role','muted');self.content_note.hide();reader.addWidget(self.content_note)
         self.body=QTextEdit();self.body.setObjectName('mailBody');self.body.setReadOnly(True);self.body.setAcceptRichText(False)
@@ -217,7 +238,7 @@ class MailboxPanel(QWidget):
         movement=QHBoxLayout();self.previous=QPushButton('← Anterior');self.previous.clicked.connect(lambda:self.move_selection(-1))
         self.following=QPushButton('Próximo →');self.following.clicked.connect(lambda:self.move_selection(1))
         movement.addWidget(self.previous);movement.addWidget(self.following);reader.addLayout(movement)
-        self.splitter.addWidget(right);self.splitter.setSizes([330,650])
+        self.splitter.addWidget(right);self.splitter.setSizes([500,650])
         root.addWidget(self.splitter,1)
         self.footnote=QLabel('Leitura no painel · a seleção não marca mensagens como lidas no Gmail.')
         self.footnote.setProperty('role','muted');self.footnote.setWordWrap(True);root.addWidget(self.footnote)
@@ -231,11 +252,12 @@ class MailboxPanel(QWidget):
         self.heading_layout.setDirection(QBoxLayout.TopToBottom if self.width()<500 else QBoxLayout.LeftToRight)
         if compact==self.compact:return
         self.compact=compact;self.back.setVisible(compact)
+        self.filter_list.setVisible(not compact);self.filter.setVisible(compact)   # estreito: volta a caixa de seleção
         if compact:
             if self.selected:self.show_reader()
             else:self.show_list()
         else:
-            self.list_page.show();self.reader_page.show();self.splitter.setSizes([330,650]);self.reading_chrome(False)
+            self.list_page.show();self.reader_page.show();self.splitter.setSizes([500,650]);self.reading_chrome(False)
 
     def minimumSizeHint(self):return QSize(300,320)
 
@@ -268,6 +290,7 @@ class MailboxPanel(QWidget):
         self.briefing_note.setVisible(not reading and bool(self.briefing_note.text()))
         self.previous.setVisible(not reading);self.following.setVisible(not reading)
         for widget in (self.filter,self.search_field,self.find_button,self.show_all):widget.setVisible(not reading)
+        if not self.compact:self.filter.hide()   # largo: os filtros ficam na coluna da esquerda
         self.show_all.setVisible(not reading and len(self.loaded_items)>len(self.items))
         self.subject.setMaximumHeight(44 if self.compact else 70);self.sender.setMaximumHeight(36 if self.compact else 66)
         if self.compact:self.content_note.hide()
