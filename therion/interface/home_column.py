@@ -381,21 +381,3 @@ class GaugeRing(QWidget):
         font = QFont('Bahnschrift'); font.setPixelSize(10); font.setLetterSpacing(QFont.AbsoluteSpacing, 2); p.setFont(font)
         p.setPen(QColor(COLORS['muted'])); p.drawText(QRectF(0, 84, self.width(), 16), Qt.AlignCenter, self.name)
         p.end()
-
-
-class Satellite(QWidget):
-    """Texto ao redor da orbe: rótulo pequeno, valor grande e detalhe em Consolas, com a linha até a moldura."""
-    def __init__(self, kicker, align='left', parent=None):
-        super().__init__(parent)
-        self.align = align; self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        box = QVBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(1)
-        self.kicker = QLabel(kicker); self.title = QLabel(''); self.sub = QLabel('')
-        side = Qt.AlignLeft if align == 'left' else Qt.AlignRight
-        for label in (self.kicker, self.title, self.sub):
-            label.setAlignment(side | Qt.AlignVCenter); label.setTextFormat(Qt.PlainText); box.addWidget(label)
-        self.kicker.setStyleSheet(f'color:{COLORS["muted"]}; font-size:9px; letter-spacing:2px;')
-        self.title.setStyleSheet(f'color:{COLORS["text"]}; font-size:19px; font-weight:600; letter-spacing:1px;')
-        self.sub.setStyleSheet(f'color:{COLORS["muted"]}; font-family:Consolas; font-size:10px; letter-spacing:1px;')
-
-    def set_text(self, title, sub=''):
-        self.title.setText(title); self.sub.setText(sub)

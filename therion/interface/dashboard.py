@@ -20,7 +20,7 @@ from therion.agent.contracts import CancellationToken, ToolResult
 from .hud_shape import make_card, HudFrame
 from .hud_logo import LogoMark
 from .home_column import (DayCard, SystemCard, ConfirmCard, LiveChat, MuteButton, GridLayer, RecentQueries,
-    StatusChip, BigClock, Satellite)
+    StatusChip, BigClock)
 from .constellation import Constellation
 from .dashboard_data import DashboardSource
 from .presentation import Presentation, QualityController, normalized_level, WorkspacePresentation
@@ -576,9 +576,6 @@ class Dashboard(QWidget):
         for b in (yes,no):b.setProperty('size','sm');wait.addWidget(b)
         yes.clicked.connect(self.approve_proposal);no.clicked.connect(self.discard_proposal)
         self.compact_wait.hide()
-        self.satellites={'context':Satellite('CONTEXTO','left'),'mode':Satellite('MODO','right'),
-                         'tasks':Satellite('TAREFAS','left'),'mail':Satellite('E-MAILS','right')}
-        for satellite in self.satellites.values():satellite.setParent(self);satellite.hide()
         self.state_line=QLabel('',self);self.state_line.setObjectName('state');self.state_line.setAlignment(Qt.AlignCenter)
         self.state_line.setAttribute(Qt.WA_TransparentForMouseEvents)
         preferred=[QSize(700,520),QSize(480,520),QSize(420,540),QSize(600,440),QSize(620,480),QSize(650,540)]
@@ -751,7 +748,7 @@ class Dashboard(QWidget):
         text=self.window._input
         lines=max(1,sum(max(1,text.document().findBlockByNumber(i).layout().lineCount())
                         for i in range(text.document().blockCount())))
-        height=min(100,34+(lines-1)*21)
+        height=min(100,28+(lines-1)*19)
         if text.height()!=height:text.setFixedHeight(height)
         self._arrange_scene()
 
@@ -841,7 +838,7 @@ class Dashboard(QWidget):
             (w._conversation_button,w._listen_button,w._stop_speech_button,w._send_button,w._voice_button)]
         w._history.setObjectName('conversationHistory')
         w._history.setAccessibleName('Histórico da conversa atual')
-        w._input.setFixedHeight(34)
+        w._input.setFixedHeight(28)   # chat mais baixo (modelo C)
         w._input.installEventFilter(self)
         w._input.document().contentsChanged.connect(self._resize_input)
         self.composer.setProperty('focused',w._input.hasFocus())
@@ -1167,10 +1164,10 @@ class Dashboard(QWidget):
             else:
                 self.orb_transition.setStartValue(QRectF(self.constellation.focus_rect));self.orb_transition.setEndValue(QRectF(target));self.orb_transition.start()
         left,available=self._full_center() if not self.compact else self.center_region()   # o chat não sai do lugar
-        width=min(480 if not self.compact else 880,available)
+        width=min(420 if not self.compact else 880,available)   # chat estreito (modelo C)
         x=left+(available-width)//2
         self.composer.setFixedWidth(width)
-        input_height=self.window._input.height() if self.saved_locations else 34
+        input_height=self.window._input.height() if self.saved_locations else 28
         composer_height=input_height+20
         control_height=max(36,self.control_slot.sizeHint().height())
         composer_y=self.height()-24-control_height-8-composer_height-(56 if self.compact else 0)   # compacto: atalhos embaixo do chat
@@ -1178,7 +1175,6 @@ class Dashboard(QWidget):
         self.intro.setGeometry(x,composer_y-64,width,40)
         self.control_bar.setGeometry(left,composer_y+composer_height+8,available,control_height)
         self.state_line.setGeometry(left,composer_y-30,available,22);self.state_line.raise_()
-        self._place_satellites(target,mode)
         # Saudação logo abaixo da orbe da tela inicial; atalhos logo acima do campo.
         self.greeting_kicker.setGeometry(left,target.bottom()+12,available,22)
         self.greeting_title.setGeometry(left,target.bottom()+36,available,36)
@@ -1407,35 +1403,6 @@ class Dashboard(QWidget):
         levels=self.service_health()['levels']
         voice=sum(levels.get(k) in ('ok','hidden') for k in ('voice','stt'))*50
         self.system_card.set_load(cpu,memory,voice)
-
-    def _place_satellites(self,target,mode):
-        """Contexto e Modo no alto, Tarefas e E-mails embaixo, dos dois lados da moldura (só sem janelas)."""
-        show=mode=='none' and not self.compact and self.width()>=1200
-        cx,cy=target.center().x(),target.top()+round(.44*target.height());reach=round(.62*target.width())
-        width=240
-        spots={'context':(cx-reach,cy-120),'mode':(cx+reach-width,cy-120),'tasks':(cx-reach,cy+340*target.height()//920),
-               'mail':(cx+reach-width,cy+340*target.height()//920)}
-        left,region=self.center_region()
-        for key,satellite in self.satellites.items():
-            x,y=spots[key];x=max(left,min(x,left+region-width))
-            satellite.setGeometry(x,y,width,60);satellite.setVisible(show)
-            if show:satellite.raise_()
-        if show:self._fill_satellites()
-
-    def _fill_satellites(self):
-        w=self.window;config=getattr(w,'_config',{}) or {}
-        info=self.knowledge_info.text().strip().splitlines()
-        self.satellites['context'].set_text('Segundo Cérebro',info[0] if info else 'fontes autorizadas')
-        voice=str(config.get('tts',{}).get('voice','') or '').strip()
-        talking=getattr(w,'_conversation_mode',False)
-        self.satellites['mode'].set_text('Conversa por voz' if talking else 'Texto e voz',(voice+' · ' if voice else '')+'pt-BR')
-        rows=getattr(self,'task_rows',{'saved':[],'temporary':[]})
-        pending=[r for r in rows['saved'] if r.get('state')!='completed']+[r for r in rows['temporary'] if not r.get('completed')]
-        from .home_column import due_label
-        today=sum(due_label(r.get('due'),date.today())[0]=='HOJE' for r in pending)
-        self.satellites['tasks'].set_text(f'{len(pending)} aberta'+('' if len(pending)==1 else 's'),f'{today} vence hoje' if today else 'nenhuma para hoje')
-        unread=self._badge_counts.get('mail') or 0
-        self.satellites['mail'].set_text(f'{unread} novo'+('' if unread==1 else 's'),'nenhum urgente' if not unread else 'na caixa de entrada')
 
     def _render_chips(self,health):
         """Etiquetas do cabeçalho com o que está ligado de verdade."""

@@ -121,7 +121,7 @@ def test_right_column_and_badges_on_wide_home(window):
     d=scene(window);d.navigate(0);d._arrange_scene();QApplication.processEvents()
     column=d.side_column()
     assert d.glance.isHidden() and not d.composer.geometry().intersects(d.nav.geometry())
-    assert all(not s.isHidden() for s in d.satellites.values())   # tema HUD: Contexto, Modo, Tarefas e E-mails em volta da orbe
+    assert not hasattr(d,'satellites')   # sem Contexto, Modo, Tarefas e E-mails em volta da orbe (pedido de 30/11)
     d.set_badge('tasks',3);assert d.nav_badges['tasks'].text()=='3' and not d.nav_badges['tasks'].isHidden()
     d.set_badge('tasks',0);assert d.nav_badges['tasks'].isHidden()
     assert d.greeting_title.isHidden()   # tema HUD: sem saudação sob a orbe

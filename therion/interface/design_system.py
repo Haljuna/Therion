@@ -89,6 +89,7 @@ QFrame#composer {{ background:transparent; border:0; border-bottom:1px solid {li
 QFrame#composer[focused="true"] {{ border:0; border-bottom:1px solid {accent}; }}
 QPlainTextEdit#input {{ font-size:14px; border:0; padding:4px; background:transparent; }}
 QPlainTextEdit#input:focus {{ border:0; }}
+QFrame#composer QPlainTextEdit#input {{ font-size:12px; padding:2px 4px; }}
 QFrame#responsePreview {{ background:rgba(15,26,36,200); border:1px solid {line}; border-radius:0; }}
 QTextEdit#lastResponse {{ color:{text}; font-size:14px; border:0; background:transparent; }}
 QFrame#proposal {{ background:transparent; border:0; }}
