@@ -1797,7 +1797,7 @@ class Dashboard(QWidget):
         self.meter.setVisible(width>=1100)
 
 
-        self.clock.setVisible(width>=1280)
+        self.clock.hide()   # a data já fica ao lado da hora grande
         self._sync_home_copy()
         self._arrange_scene()
         QTimer.singleShot(0,self._arrange_scene)

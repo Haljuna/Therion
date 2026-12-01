@@ -338,16 +338,17 @@ class StatusChip(QLabel):
 
 
 class BigClock(QWidget):
-    """Relógio grande (HH:MM) com a data embaixo (SEX · 27 NOV 2026)."""
+    """Relógio grande (HH:MM) com a data ao lado, alinhada pela base (SEX · 27 NOV 2026)."""
     MONTHS = ('JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ')
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        box = QVBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(0)
+        box = QHBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(14); self.setFixedHeight(36)
         self.time = QLabel(''); self.date = QLabel('')
         self.time.setStyleSheet(f'color:{COLORS["text"]}; font-family:Consolas; font-size:26px; font-weight:600; letter-spacing:2px;')
         self.date.setStyleSheet(f'color:{COLORS["muted"]}; font-size:10px; letter-spacing:3px;')
-        box.addWidget(self.time); box.addWidget(self.date)
+        self.date.setContentsMargins(0, 0, 0, 6)   # na linha de base dos números
+        box.addWidget(self.time, 0, Qt.AlignBottom); box.addWidget(self.date, 0, Qt.AlignBottom)
 
     def show_time(self, now):
         self.time.setText(now.strftime('%H:%M'))
