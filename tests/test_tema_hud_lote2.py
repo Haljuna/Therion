@@ -112,3 +112,26 @@ def test_carregamento_tem_4_etapas(app):
     s = Splash.__new__(Splash)   # sem iniciar o processo do app
     from therion.interface.launcher import STEP_NAMES
     assert STEP_NAMES == ('Serviços', 'Voz', 'IA', 'Interface')
+
+
+def test_status_lights_three_colours():
+    """Voz, modelo local e nuvem ao lado da engrenagem: verde ligado, amarelo ligando, vermelho desligado."""
+    from therion.interface.home_column import light_levels
+    health = dict(ai=True, tts=True, levels=dict(ai='ok', voice='ok', stt='ok'))
+    assert light_levels(health, {}, preparing=False) == {'voice': 'on', 'model': 'on'}
+    starting = dict(health, levels=dict(ai='ok', voice='ok', stt='warn'))
+    assert light_levels(starting, {}, preparing=True) == {'voice': 'starting', 'model': 'starting'}
+    off = dict(ai=False, tts=False, levels=dict(ai='off', voice='off', stt='error'))
+    assert light_levels(off, {'ai': {'online': 'groq'}}, preparing=False) == {'voice': 'off', 'model': 'off', 'cloud': 'on'}
+    broken = dict(health, levels=dict(ai='ok', voice='ok', stt='error'))
+    assert light_levels(broken, {}, preparing=False)['voice'] == 'off'
+
+
+def test_status_lights_sit_left_of_gear_and_header_has_no_chips(window):
+    window._select_interface('constellation', persist=False); window.resize(1640, 1000); window.show(); QApplication.processEvents()
+    d = window._dashboard; d.navigate(0); d._arrange_scene(); QApplication.processEvents()
+    assert set(d.chips) == {'waiting'}
+    lights = d.status_lights
+    assert not lights.isHidden() and lights.geometry().right() < d.gear_button.geometry().left()
+    assert abs(lights.geometry().center().y() - d.gear_button.geometry().center().y()) <= 2
+    assert all(light.toolTip() for light in lights.lights.values() if not light.isHidden())

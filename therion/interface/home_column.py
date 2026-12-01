@@ -322,6 +322,71 @@ class RecentQueries(QWidget):
 
 # ---- Peças do painel aprovado (modelo A V3) ----
 
+def light_levels(health, config, preparing=False):
+    """Bolinhas ao lado da engrenagem: 'on' (verde), 'starting' (amarela) ou 'off' (vermelha).
+    A nuvem só entra quando está configurada."""
+    stt = health['levels'].get('stt')
+    voice = 'off' if not health['tts'] or stt == 'error' else 'starting' if stt == 'warn' else 'on'
+    model = 'off' if not health['ai'] else 'starting' if preparing else 'on'
+    lights = {'voice': voice, 'model': model}
+    if (config.get('ai', {}) or {}).get('online') == 'groq': lights['cloud'] = 'on'
+    return lights
+
+
+LIGHT_ICONS = {   # traço no estilo dos ícones do menu (24x24)
+    'voice': 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3',
+    'model': 'M9 2v2 M15 2v2 M9 20v2 M15 20v2 M2 9h2 M2 15h2 M20 9h2 M20 15h2 M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 9h6v6H9z',
+    'cloud': 'M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z',
+}
+LIGHT_NAMES = {'voice': 'Voz', 'model': 'Modelo local', 'cloud': 'Nuvem'}
+LIGHT_WORDS = {'on': 'ligada', 'starting': 'ligando', 'off': 'desligada'}
+LIGHT_COLORS = {'on': '#5fe3a1', 'starting': '#ffd25a', 'off': '#ff5a5a'}
+
+
+class StatusLight(QWidget):
+    """Modelo E: símbolo com uma bolinha embaixo (verde ligado, amarela ligando, vermelha desligado)."""
+    def __init__(self, key, parent=None):
+        super().__init__(parent)
+        self.key = key; self.level = 'off'; self.setFixedSize(30, 36)
+
+    def set_level(self, level):
+        word = LIGHT_WORDS[level]
+        if self.key == 'model': word = word.replace('ada', 'ado')
+        self.setToolTip(f'{LIGHT_NAMES[self.key]} {word}'); self.setAccessibleName(self.toolTip())
+        if level != self.level: self.level = level; self.update()
+
+    def paintEvent(self, event):
+        from PySide6.QtSvg import QSvgRenderer
+        from PySide6.QtCore import QRectF, QPointF
+        from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        stroke = COLORS['muted'] if self.level == 'on' else COLORS['faint']
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{LIGHT_ICONS[self.key]}" fill="none" '
+               f'stroke="{stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+        QSvgRenderer(svg.encode()).render(p, QRectF(6, 4, 18, 18))
+        color = QColor(LIGHT_COLORS[self.level]); centre = QPointF(15, 29)
+        halo = QRadialGradient(centre, 7); halo.setColorAt(0, QColor(color.red(), color.green(), color.blue(), 110))
+        halo.setColorAt(1, QColor(color.red(), color.green(), color.blue(), 0))
+        p.setPen(Qt.NoPen); p.setBrush(halo); p.drawEllipse(centre, 7, 7)
+        p.setPen(QPen(color, 1)); p.setBrush(color); p.drawEllipse(centre, 2.6, 2.6)
+        p.end()
+
+
+class StatusLights(QWidget):
+    """Voz, modelo local e nuvem lado a lado, à esquerda da engrenagem."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        box = QHBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(6)
+        self.lights = {key: StatusLight(key) for key in ('voice', 'model', 'cloud')}
+        for light in self.lights.values(): box.addWidget(light)
+
+    def set_levels(self, levels):
+        for key, light in self.lights.items():
+            light.setVisible(key in levels)
+            if key in levels: light.set_level(levels[key])
+        self.adjustSize()
+
+
 class StatusChip(QLabel):
     """Etiqueta do cabeçalho: 'tone' accent (ciano), amber (aguarda você) ou '' (neutra)."""
     def __init__(self, text='', parent=None):

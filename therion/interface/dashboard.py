@@ -20,7 +20,7 @@ from therion.agent.contracts import CancellationToken, ToolResult
 from .hud_shape import make_card, HudFrame
 from .hud_logo import LogoMark
 from .home_column import (DayCard, SystemCard, ConfirmCard, LiveChat, MuteButton, GridLayer, RecentQueries,
-    StatusChip, BigClock)
+    StatusChip, BigClock, StatusLights, light_levels)
 from .constellation import Constellation
 from .dashboard_data import DashboardSource
 from .presentation import Presentation, QualityController, normalized_level, WorkspacePresentation
@@ -320,7 +320,7 @@ class Dashboard(QWidget):
             pill.addWidget(dot);self.health_dots[key]=(dot,title)
         top.addWidget(self.status_pill);self.status_pill.hide();self.organize_button.hide()
         self.chips={}
-        for key,text in (('voice','● VOZ ATIVA'),('model','MODELO LOCAL · OK'),('cloud','NUVEM · GROQ'),('waiting','1 AGUARDA VOCÊ')):
+        for key,text in (('waiting','1 AGUARDA VOCÊ'),):   # voz, modelo e nuvem viraram bolinhas ao lado da engrenagem
             chip=StatusChip(text);chip.setFixedHeight(30);chip.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
             top.addWidget(chip,0,Qt.AlignVCenter);self.chips[key]=chip
         top.addSpacing(14);self.big_clock=BigClock();self.big_clock.show_time(datetime.now().astimezone());top.addWidget(self.big_clock);top.addSpacing(14)
@@ -567,6 +567,7 @@ class Dashboard(QWidget):
         self.gear_button=QToolButton(self);self.gear_button.setObjectName('headerAction');self.gear_button.setIcon(icon(6))
         self.gear_button.setFixedSize(36,36);self.gear_button.setToolTip('Configurações');self.gear_button.setAccessibleName('Configurações')
         self.gear_button.clicked.connect(lambda:self.navigate(6))
+        self.status_lights=StatusLights(self)
         # Compacto: faixa âmbar "! AGUARDA" com Sim e Não quando há confirmação pendente.
         self.compact_wait=HudFrame(self,tone='amber',cut=8,accent_len=40);wait=QHBoxLayout(self.compact_wait)
         wait.setContentsMargins(12,8,10,8);wait.setSpacing(10)
@@ -1132,6 +1133,8 @@ class Dashboard(QWidget):
         self.right_column.setVisible(self._column_visible())
         if self._column_visible():self.right_column.setGeometry(self.side_column());self.right_column.raise_()
         self.gear_button.move(self.width()-48,self.height()-48);self.gear_button.raise_()
+        self.status_lights.adjustSize();lights=self.status_lights.size()
+        self.status_lights.move(self.width()-48-8-lights.width(),self.height()-48+(36-lights.height())//2);self.status_lights.raise_()
         opened=self.workspace.visible_keys()
         # A orbe fica no centro do espaço livre; com a gaveta aberta ela desliza para a esquerda.
         left,region=self.center_region()
@@ -1396,6 +1399,7 @@ class Dashboard(QWidget):
 
     def _read_load(self):
         """CPU, memória e prontidão da voz para os medidores do cartão Sistema (só com o painel à vista)."""
+        if self.isVisible():self._render_chips(self.service_health())   # o modelo pode ter acabado de ligar
         if not self.isVisible() or not self.right_column.isVisible():return
         from .pc_health import system_load
         try:cpu,memory=system_load()
@@ -1405,13 +1409,9 @@ class Dashboard(QWidget):
         self.system_card.set_load(cpu,memory,voice)
 
     def _render_chips(self,health):
-        """Etiquetas do cabeçalho com o que está ligado de verdade."""
+        """Bolinhas de voz, modelo e nuvem ao lado da engrenagem e a etiqueta âmbar quando algo aguarda você."""
         w=self.window;config=getattr(w,'_config',{}) or {}
-        levels=health['levels']
-        voice=levels.get('voice')=='ok' and levels.get('stt') in ('ok','hidden')
-        self.chips['voice'].setText('● VOZ ATIVA' if voice else 'VOZ DESLIGADA');self.chips['voice'].set_tone('accent' if voice else '')
-        self.chips['model'].setText('MODELO LOCAL · '+('OK' if health['ai'] else 'DESLIGADO'))
-        self.chips['cloud'].setVisible(config.get('ai',{}).get('online')=='groq')
+        if hasattr(self,'status_lights'):self.status_lights.set_levels(light_levels(health,config,getattr(w,'_ai_preparing',False)))
         waiting=self._proposal is not None or w._pending_plan is not None
         self.chips['waiting'].setText('1 AGUARDA VOCÊ');self.chips['waiting'].set_tone('amber');self.chips['waiting'].setVisible(waiting)
 
