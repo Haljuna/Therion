@@ -909,10 +909,11 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
         """Entrada do worker: valida o contexto capturado antes de processar."""
         with self._operation_lock:
             self._sync_knowledge_access()
+            before = self._pendings()   # antes do retorno obsoleto: a frase descartada também gasta as ofertas
             if ((cancelled is not None and cancelled.is_set())
                     or session_id != self._session_id or confirmation_id != self._confirmation_id):
+                self._spend_pendings(before)
                 return self._stale_confirmation()
-            before = self._pendings()
             try:
                 self._workflow_cancel_event=cancelled if cancelled is not None else threading.Event()
                 navigation=self._mail_navigation(command,cancelled,presentation)
@@ -1020,6 +1021,13 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
         if draft.get('_resolved_date'):
             resolved['date'] = draft['_resolved_date']
         return event_datetimes(resolved, self._calendar_now())
+
+    def _focus_now(self):
+        """Relógio injetado como hora local sem fuso (o foco guarda horas ingênuas); None usa o relógio real."""
+        if not self._now_func:
+            return None
+        now = self._now_func()
+        return now.astimezone().replace(tzinfo=None) if now.tzinfo else now
 
     def _calendar_now(self):
         if self._calendar_tz_error:
@@ -2230,14 +2238,29 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
             chosen=(current or {}).get('message_id') if current and current.get('session')==self.session_id and time.monotonic()<current.get('deadline',0) else None
             return OrchestrationResult(status='success',message='A janela de e-mails está aberta.',
                 ui_action='open_mail',ui_payload={'id':chosen} if chosen else None,confirmation_id=self._confirmation_id)
-        from therion.agent.mailbox import mail_count_request,unread_count
+        from therion.agent.mailbox import mail_count_request,mail_today_request,unread_count
         if mail_count_request(command) and self._confirmation_id is None:
             # 18/11: o modelo buscava sem filtro e respondia "nenhum e-mail encontrado".
-            try:counted=unread_count(self._mailbox,CancellationToken(cancelled))
+            today=mail_today_request(command)
+            # Com "hoje": chegaram desde a meia-noite local e, desses, os ainda não lidos.
+            try:
+                since=f'in:inbox after:{int(self._calendar_now().replace(hour=0,minute=0,second=0,microsecond=0).timestamp())}' if today else None
+                token=CancellationToken(cancelled)
+                counted=unread_count(self._mailbox,token,since) if today else unread_count(self._mailbox,token)
+                unread=unread_count(self._mailbox,token,since+' is:unread') if today and counted else None
             except Cancelled:return OrchestrationResult(status='cancelled',message='Contagem de e-mails cancelada.')
             except Exception:return OrchestrationResult(status='partial',message='Não consegui contar os e-mails agora. Isso não significa caixa vazia.')
             if counted is None:return OrchestrationResult(status='clarification',message='O Gmail não está conectado. Conecte a conta no painel de e-mails.')
             total,complete=counted
+            if today:
+                if total==0:return OrchestrationResult(status='success',message='Nenhum e-mail chegou hoje.')
+                more='mais de ' if not complete else ''
+                head='Chegou 1 e-mail hoje' if total==1 else f'Chegaram {more}{total} e-mails hoje'
+                if unread is None:return OrchestrationResult(status='success',message=head+'.')
+                if unread[0]==0:tail='já foi lido' if total==1 else 'todos já foram lidos'
+                elif total==1:tail='ainda não foi lido'
+                else:tail=f'{unread[0]} ainda não foi lido' if unread[0]==1 else f'{unread[0]} ainda não foram lidos'
+                return OrchestrationResult(status='success',message=f'{head}; {tail}.')
             if total==0:return OrchestrationResult(status='success',message='Nenhum e-mail não lido na caixa de entrada.')
             noun='e-mail não lido' if total==1 else 'e-mails não lidos'
             return OrchestrationResult(status='success',message=('Você tem ' if complete else 'Você tem mais de ')+f'{total} {noun} na caixa de entrada.')
@@ -2462,34 +2485,48 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 return app_status
 
         if self._personal_flow_is_free():
-            from therion.core.local_reports import answer as local_report, game_mode_request
+            from therion.core.local_reports import answer as local_report, game_mode_request, wake_off_request
             from therion.core.pc_cleanup import answer as pc_cleanup
             from therion.core.voice_reminders import answer as reminder_answer
             from therion.core.focus import answer as focus_answer
+            before = self._pendings()
             reminder = reminder_answer(command, self)
             if reminder is not None:
-                self._pc_cleanup_offer = None   # a oferta de limpeza vale só para a próxima frase
-                self._focus_offer = None
+                self._spend_pendings(before)   # as ofertas valem só para a próxima frase (por identidade: a rearmada fica)
                 result = OrchestrationResult(status='success', message=reminder,
                     ui_action='reminders' if self.__dict__.pop('_reminders_changed', False) else None)
                 self._complete_task()
                 self._finalize_session_result(result)
                 return result
-            focused = focus_answer(command, self)
+            focused = focus_answer(command, self, self._focus_now())
             if focused is not None:
-                self._pc_cleanup_offer = None   # só uma oferta pendente é dona do "sim"
-                self._reminder_pending = None
+                self._spend_pendings(before)   # só uma oferta pendente é dona do "sim"
                 result = OrchestrationResult(status='success', message=focused[0],
                     ui_action='focus' if focused[1] else None, ui_payload=focused[1])
                 self._complete_task()
                 self._finalize_session_result(result)
                 return result
+            if wake_off_request(command):
+                result = OrchestrationResult(status='success', ui_action='wake_off',
+                    message='Tudo bem, parei de ouvir pelo nome até o senhor me abrir de novo.')
+                self._complete_task()
+                self._finalize_session_result(result)
+                return result
+            from therion.core.pc_cleanup import cleanup_then_game
             game = game_mode_request(command)
+            # 20/11: "libera espaço e vai para o modo de jogo" foi à IA, que disse ter limpado sem limpar.
+            both = cleanup_then_game(command)
+            if both:
+                game = True
             # "sim" à oferta de limpeza do vigia do PC, ou "libera espaço"; outra frase cancela a oferta.
-            report = pc_cleanup(command, self)
-            report = report if report is not None else local_report(command, self) if game is None else (
+            report = pc_cleanup(both or command, self)
+            game_text = None if game is None else (
                 'Modo jogo ligado. Libero a placa de vídeo e seguro os avisos até o senhor mandar sair.' if game
                 else 'Modo jogo desligado.')
+            if both:
+                report = f'{report} {game_text}'
+            elif report is None:
+                report = local_report(command, self) if game is None else game_text
             if report is not None:
                 result = OrchestrationResult(status='success', message=report,
                     ui_action='game_mode' if game is not None else None, ui_payload={'on': game} if game is not None else None)
@@ -2912,10 +2949,15 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
             elif ai_response is not None and ai_response.type in ("chat", "clarification"):
                 from therion.context.response_style import normalize_model_greeting
                 ai_response = replace(ai_response, message=normalize_model_greeting(command, ai_response.message))
-                from therion.agent.claims import unsupported_claim
+                from therion.agent.claims import invented_clock, unsupported_claim
+                if invented_clock(ai_response.message):
+                    self._complete_task()
+                    result=OrchestrationResult(status='clarification',message="Não entendi bem. Se quiser saber as horas ou o dia, é só perguntar.")
+                    self._finalize_session_result(result)
+                    return result
                 if unsupported_claim(ai_response.message,[]):
                     self._complete_task()
-                    result=OrchestrationResult(status='clarification',message='Não há execução verificada para confirmar essa ação. Diga o pedido e o aplicativo; nenhuma ação foi executada por esta resposta.')
+                    result=OrchestrationResult(status='clarification',message='Não fiz nada ainda: não entendi bem o pedido. Pode repetir?')
                     self._finalize_session_result(result)
                     return result
                 # Uma pergunta escrita pelo modelo não é uma proposta executável.

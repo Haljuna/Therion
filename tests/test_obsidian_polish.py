@@ -125,3 +125,34 @@ def test_right_column_and_badges_on_wide_home(window):
     d.set_badge('tasks',3);assert d.nav_badges['tasks'].text()=='3' and not d.nav_badges['tasks'].isHidden()
     d.set_badge('tasks',0);assert d.nav_badges['tasks'].isHidden()
     assert d.greeting_title.isHidden()   # tema HUD: sem saudação sob a orbe
+
+
+def test_name_dot_follows_the_listening_state_and_click_toggles(window):
+    d=scene(window)
+    state={'v':None}
+    window._wake_state=lambda:state['v']
+    window._toggle_wake=lambda:state.update(v='off' if state['v']=='on' else 'on')
+    dot=d.health_dots['wake'][0]
+    d._render_health(d.service_health())
+    assert dot.isHidden()   # sem modelo ou com a escuta desligada na configuração
+    colors=type(d).HEALTH_COLORS   # cores do tema HUD
+    for value,color,word in [('on',colors['ok'],'pausar'),('off',colors['off'],'religar'),('problem',colors['warn'],'tentar de novo')]:
+        state['v']=value;d._render_health(d.service_health())
+        assert not dot.isHidden() and color in dot.text() and word in dot.toolTip() and dot.accessibleName()==dot.toolTip()
+    state['v']='on';d._render_health(d.service_health())
+    dot.clicked.emit();assert state['v']=='off'
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    QTest.keyClick(dot,Qt.Key_Space);assert state['v']=='on'
+    assert dot.cursor().shape()==Qt.PointingHandCursor and dot.focusPolicy()==Qt.StrongFocus
+
+
+def test_name_dot_ignores_key_auto_repeat(window):
+    from PySide6.QtCore import Qt,QEvent
+    from PySide6.QtGui import QKeyEvent
+    dot=scene(window).health_dots['wake'][0]
+    hits=[];dot.clicked.connect(lambda:hits.append(1))
+    dot.keyPressEvent(QKeyEvent(QEvent.KeyPress,Qt.Key_Space,Qt.NoModifier,' ',True))   # Espaço segurado
+    assert hits==[]
+    dot.keyPressEvent(QKeyEvent(QEvent.KeyPress,Qt.Key_Space,Qt.NoModifier,' ',False))
+    assert hits==[1]

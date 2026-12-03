@@ -34,6 +34,7 @@ from shiboken6 import isValid
 from .surface_dialogs import MessageBox as QMessageBox
 
 _ICONE_PATH = Path(__file__).resolve().parent.parent / "assets" / "therion-orb.ico"
+_WAKE_SOUND_PATH = Path(__file__).resolve().parent.parent / "assets" / "wake.wav"
 
 from therion.calendar.adapter import CalendarError
 from therion.calendar.google_adapter import GoogleCalendarAdapter
@@ -52,6 +53,7 @@ from therion.voice.cycle import VoiceCycle
 from therion.voice.service import VoiceModelService
 from therion.voice.preparation import VoicePreparation
 from therion.voice.transcription import VoiceTranscriptionService
+from therion.voice.wake import WakeListener
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +237,21 @@ STYLESHEET = (
 )
 
 
+CONVERSATION_WINDOW_SECONDS = 8.0
+
+
+def log_autonomy_error(error, path=None):
+    """Traceback só no PC: a tela mostra o tipo; aqui fica a causa (21/11: "TypeError" sem rastro)."""
+    import traceback
+    path = Path(path) if path else Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData' / 'Local'))) / 'Therion' / 'logs' / 'autonomia-erros.txt'
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = path.read_text(encoding='utf-8', errors='replace')[-20000:] if path.exists() else ''
+        path.write_text(old + f'--- {datetime.now():%d/%m/%Y %H:%M:%S}\n' + ''.join(traceback.format_exception(error)), encoding='utf-8')
+    except OSError:
+        pass   # registrar não pode derrubar as rotinas
+
+
 class ConversationInput(QPlainTextEdit):
     """Campo de entrada multilinha: Enter envia, Shift+Enter insere quebra."""
 
@@ -335,7 +352,9 @@ def _action_kwargs(result) -> dict:
 class MainWindow(QMainWindow):
     """Janela principal mínima do Therion."""
     _warm_finished = Signal(int, bool)
-    _focus_mail_ready = Signal(object)   # (minutos focados, avisos guardados, e-mails) da thread do fim do foco
+    _focus_mail_ready = Signal(object)   # (minutos focados, avisos guardados, e-mails, começo) da thread do fim do foco
+    _wake_heard = Signal(object, float, object)   # (áudio depois do nome, pontuação, marca no buffer) da thread do detector
+    _wake_problem = Signal(str)
     # Reuso curto evita um segundo preload ao clicar depois da abertura. Não é
     # monitoramento da saúde do Ollama; falhas reais invalidam a prontidão.
     _AI_READY_TTL_SECONDS = 60
@@ -385,7 +404,8 @@ class MainWindow(QMainWindow):
         self._orb_park, self._game_hid, self._orb_compacted, self._orb_chat = set(), False, False, False
         if (self._config.get('ui') or {}).get('mini_orb') is True:
             self._mini_orb = MiniOrb(path=os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Therion', 'mini_orb.json'),
-                                     on_open_main=self._show_window, on_click=self._toggle_chat_from_orb)
+                                     on_open_main=self._show_window, on_click=self._toggle_chat_from_orb,
+                                     on_toggle_wake=self._on_wake_menu)
             self._mini_orb.show()
         # Lembretes por voz e foco não têm chave de config: o tique de 30 s roda sempre (reserva do disparo na hora).
         self._reminder_timer.start()
@@ -404,6 +424,7 @@ class MainWindow(QMainWindow):
         self._timer_tick.timeout.connect(self._show_timer)
         self._focus_mail_thread = None
         self._focus_mail_token = None
+        self._focus_held_unsaid = None   # avisos do foco cuja fala ainda não saiu
         self._focus_mail_ready.connect(self._focus_summary)
         self._spoken_queue = []   # falas que nasceram sozinhas, esperando o Therion ficar livre
         self._next_user_channel = 'texto'
@@ -485,6 +506,17 @@ class MainWindow(QMainWindow):
         self._conversation_listen_after = 0.0
         self._last_conversation_spoken = ''
         self._conversation_capture_started_at = 0.0
+        self._wake = None
+        self._wake_wired = False    # sinais e som ligados uma vez só (religar pelo controle não duplica)
+        self._wake_offered = False  # o ouvinte já subiu ao menos uma vez: só então o controle aparece
+        self._wake_trouble = False  # microfone ou detector com problema (âmbar até o próximo disparo)
+        self._wake_action = None    # ação "Ouvir meu nome" da bandeja
+        self._wake_turn = None      # áudio depois do nome, à espera da primeira captura
+        self._wake_mark = None      # ponto do disparo no buffer do detector
+        self._wake_score = None     # disparo ainda sem desfecho no registro
+        self._wake_opened = False   # conversa aberta pelo nome: continuação de 8 s e volta a dormir no silêncio
+        self._wake_sound = None
+        self._wake_end_after_reply = False   # "para de me ouvir" dentro da conversa: encerra depois de responder
         self._ai_warm_ready = False
         self._ai_preparing = False
         self._ai_warm_token = 0
@@ -532,6 +564,7 @@ class MainWindow(QMainWindow):
             self._speech_output.warmed.connect(self._on_speech_warmed)
             self._speech_output.completed.connect(self._conversation_playback_finished)
             QApplication.instance().aboutToQuit.connect(self._speech_output.shutdown)
+        self._start_wake()
         self._setup_tray()
         if autonomy_runtime is not None:
             self._v4_timer.start()
@@ -920,6 +953,11 @@ class MainWindow(QMainWindow):
         tray_menu.addAction(action_show)
 
         action_quit = QAction("Encerrar Therion", self)
+        self._wake_action = QAction('Ouvir meu nome', self)
+        self._wake_action.setCheckable(True)
+        self._wake_action.triggered.connect(self._on_wake_menu)
+        tray_menu.addAction(self._wake_action)
+        self._wake_state_changed()
         if self._autonomy_runtime is not None:
             action_autonomy = QAction('Autonomia', self)
             action_autonomy.triggered.connect(self._show_autonomy)
@@ -981,7 +1019,7 @@ class MainWindow(QMainWindow):
         dashboard=getattr(self,'_dashboard',None)
         if dashboard is not None and dashboard.active:
             return dashboard.open_autonomy()
-        self._end_conversation()
+        self._end_conversation('autonomia')
         if self._autonomy_panel is None or getattr(self._autonomy_panel,'_surface_dashboard',None) is not None:
             from therion.interface.autonomy_panel import AutonomyPanel
             self._autonomy_panel = AutonomyPanel(self, self._autonomy_runtime,
@@ -1008,6 +1046,7 @@ class MainWindow(QMainWindow):
             try:
                 return poll()
             except Exception as error:
+                log_autonomy_error(error)
                 # Só o tipo: a mensagem do erro pode ter caminho ou dado pessoal.
                 raise RuntimeError(type(error).__name__) from error
         def poll():
@@ -1519,6 +1558,11 @@ class MainWindow(QMainWindow):
             return
         from therion.agent.contracts import CancellationToken
         from therion.core import focus
+        if self._focus_mail_token is not None:
+            self._focus_mail_token.cancel()   # dois focos seguidos: a contagem do anterior não fala depois da deste
+            if self._focus_held_unsaid is not None:
+                self._write_held(self._focus_held_unsaid)   # mas os avisos que ele guardou não se perdem
+        self._focus_held_unsaid = list(held)
         token = self._focus_mail_token = CancellationToken()
         host, ready = self._orchestrator, self._focus_mail_ready
         def count():
@@ -1526,8 +1570,10 @@ class MainWindow(QMainWindow):
                 mail = focus.focus_mail(host, start, token)
             except Exception:
                 mail = {'error': True}   # caixa sem conta configurada ou estado inesperado: o resto da fala sai
+            if token.cancelled:
+                return
             try:
-                ready.emit((minutes_done, list(held), mail))
+                ready.emit((minutes_done, list(held), mail, start))
             except RuntimeError:
                 pass   # a janela já foi fechada
         self._focus_mail_thread = threading.Thread(target=count, name='therion-focus-mail', daemon=True)
@@ -1538,9 +1584,10 @@ class MainWindow(QMainWindow):
         if self._closing or self._quit_requested:
             return
         from therion.core import focus
-        minutes_done, held, mail = row
+        minutes_done, held, mail, start = row
+        self._focus_held_unsaid = None
         try:
-            today = focus.store().today(datetime.now().date())
+            today = focus.store().today(start.date()) if start.date() == datetime.now().date() else None   # conta no dia em que começou
         except OSError:
             today = minutes_done
         # Fala em tela cheia e no modo jogo, igual ao lembrete; a oferta de pausa é a dona do próximo "sim".
@@ -1568,7 +1615,7 @@ class MainWindow(QMainWindow):
             if ended is None or ended.phase != 'focus':
                 return
             end = focus.end_at(ended)
-            today = focus.store().today(now.date()) if end.date() == now.date() else None
+            today = focus.store().today(now.date()) if ended.start.date() == now.date() else None
         except OSError:
             return
         self._speak_when_free(focus.closed_text(end, today), may_speak_quiet=True)   # sem e-mails nem oferta
@@ -1607,7 +1654,7 @@ class MainWindow(QMainWindow):
                 or self._closing or not isinstance(self._orchestrator, Orchestrator)
                 or worker.knowledge_policy_epoch == self._orchestrator._knowledge_policy_epoch):
             return
-        self._end_conversation()
+        self._end_conversation('política mudou')
         self._stop_speech()
         self._speech_text = ''
         self._pending_plan = None
@@ -1756,12 +1803,12 @@ class MainWindow(QMainWindow):
         dashboard = getattr(self, '_dashboard', None)
         if dashboard is not None and dashboard.action_worker is not None:
             dashboard.action_worker.token.cancel()
-            self._end_conversation()
+            self._end_conversation('tarefa cancelada')
             self._stop_speech()
             self._poll_workflow_progress()
             return
         self._orchestrator.cancel_workflow()
-        self._end_conversation()
+        self._end_conversation('tarefa cancelada')
         self._stop_speech()
         if self._processing:
             self._workflow_label.setText('Cancelando etapas restantes…')
@@ -1779,7 +1826,16 @@ class MainWindow(QMainWindow):
             if payload.get('session')!=self._orchestrator.session_id or payload.get('account')!=self._orchestrator._mailbox.identity() or payload.get('calendar_account')!=account_key(self._orchestrator):
                 result=OrchestrationResult(status='cancelled',message='A conta ou a sessão mudou. Solicite um novo panorama.')
         if result.ui_action=='game_mode':
-            self._set_game_mode((result.ui_payload or {}).get('on') is True)
+            on = (result.ui_payload or {}).get('on') is True
+            self._set_game_mode(on)
+            if on and self._conversation_mode:
+                self._wake_end_after_reply = 'modo jogo'   # 24/11: no jogo o microfone fecha; o nome e o clique ainda chamam
+        if result.ui_action=='wake_off':
+            if getattr(self, '_wake', None) is None:
+                result=replace(result, message='A escuta pelo nome não está ligada agora.', speech_message=None)
+            else:
+                self._stop_wake()   # fecha o microfone do detector até o clique no ponto "Nome" ou reiniciar
+                self._wake_end_after_reply = self._conversation_mode and 'para de me ouvir'
         if result.ui_action=='reminders':   # o depósito mudou: rearma o disparo na hora
             self._arm_reminder_timer()
         if result.ui_action=='open_mail':
@@ -1806,7 +1862,7 @@ class MainWindow(QMainWindow):
             (result.confirmation_id is not None and result.status in {'success', 'clarification'}))
         if result.status in {'ai_unavailable', 'ai_timeout', 'ai_invalid_response'}:
             self._invalidate_ai_readiness()
-            self._end_conversation()
+            self._end_conversation('IA indisponível')
 
         if result.registered_plan_id is not None:
             self._orchestrator.ack_registered_plan_displayed(
@@ -1906,7 +1962,7 @@ class MainWindow(QMainWindow):
                 self._quit_application()
 
     def _show_confirmation_error(self) -> None:
-        self._end_conversation()
+        self._end_conversation('erro na confirmação')
         self._pending_plan = None
         self._update_orbe("error")
         self._append("Therion", "Ocorreu um erro inesperado ao processar a confirmação.")
@@ -2053,13 +2109,13 @@ class MainWindow(QMainWindow):
                 if self._command_worker is not None:
                     self._command_worker.cancelled.set()
                 self._invalidate_ai_readiness()
-                self._end_conversation()
+                self._end_conversation('limpar')
                 self._stop_speech()
                 self._history.clear()
                 self._poll_workflow_progress()
             return
         self._invalidate_ai_readiness()
-        self._end_conversation()
+        self._end_conversation('limpar')
         self._cancel_voice_if_active()
         self._stop_speech()
         self._speech_text = ''
@@ -2150,7 +2206,7 @@ class MainWindow(QMainWindow):
     def _on_voice_model_failed(self, error: str) -> None:
         """Falha no carregamento: visível e permite nova tentativa."""
         self._preparation.finish('transcription', 'failed')
-        self._end_conversation()
+        self._end_conversation('modelo de voz falhou')
         if hasattr(self, "_voice_button"):
             self._voice_button.setText("Tentar carregar voz")
             self._voice_button.setEnabled(not self._processing)
@@ -2187,7 +2243,7 @@ class MainWindow(QMainWindow):
 
         Gates: não inicia se `_processing` ou `_pending_plan` ativo, nem com o microfone mudo.
         """
-        self._end_conversation()
+        self._end_conversation('botão de voz')
         self._stop_speech()
         if self._voice_pipeline is None or self.mic_muted:
             return
@@ -2220,15 +2276,18 @@ class MainWindow(QMainWindow):
                 self._try_conversation_listen()
                 return
             if not text.strip():
+                self._wake_outcome('sem fala')
                 self._try_conversation_listen()
                 return
             if text.strip().casefold().rstrip('.!?') in {'encerrar conversa', 'parar conversa', 'sair do modo voz'}:
-                self._end_conversation()
+                self._wake_outcome('virou pedido')
+                self._end_conversation('pediu para encerrar')
                 return
             if self._pending_plan is not None:
                 if self._pending_plan is not getattr(self, '_conversation_confirmation_plan', None):
                     self._try_conversation_listen()
                     return
+                self._wake_outcome('virou pedido')
                 self._next_user_channel = 'voz'
                 self._handle_confirmation(text.strip().rstrip('.!?').strip())
                 return
@@ -2240,8 +2299,10 @@ class MainWindow(QMainWindow):
                     text = normalized_answer
             confidence = getattr(self._voice_pipeline, 'last_confidence', None)
             if self._background_speech(text):
+                self._wake_outcome('sem fala')
                 self._try_conversation_listen()
                 return
+            self._wake_outcome('virou pedido')
             self._next_user_channel = 'voz' if not isinstance(confidence, float) else f'voz · confiança {confidence:.2f}'
             self._append('Você', text)
             self._speech_text = ''
@@ -2251,11 +2312,19 @@ class MainWindow(QMainWindow):
             try:
                 self._start_command_worker(text)
             except Exception:
-                self._end_conversation()
+                self._end_conversation('erro ao processar a fala')
                 self._set_processing(False)
                 self._append('Therion', 'Não foi possível processar a fala.')
             return
         self._insert_transcribed_text(text)
+
+    def _speech_late(self):
+        # 22/11, escolha A: na conversa aberta, fala que começou mais de 8 s depois da última resposta
+        # (ou da abertura) e sem o nome é de fundo, mesmo clara. Fora da conversa (tecla) vale só a confiança.
+        started = getattr(getattr(self, '_voice_pipeline', None), 'speech_started_after', None)
+        heard = getattr(self, '_conversation_heard_at', None)
+        return bool(getattr(self, '_conversation_mode', False) and isinstance(started, (int, float)) and isinstance(heard, float)
+                    and getattr(self, '_conversation_capture_started_at', 0.0) + started - heard > CONVERSATION_WINDOW_SECONDS)
 
     def _background_speech(self, text):
         """Conversa de fundo: confiança baixa, sem o nome, sem regra fixa e sem pergunta aberta. Ignora em silêncio.
@@ -2264,16 +2333,28 @@ class MainWindow(QMainWindow):
         ("Libere espaço") e respostas a -0,51 ("Cinco horas"), por isso esses dois casos nunca são ignorados.
         """
         import re
-        confidence = getattr(getattr(self, '_voice_pipeline', None), 'last_confidence', None)
-        if not isinstance(confidence, float) or confidence >= -0.5:
+        pipeline = getattr(self, '_voice_pipeline', None)
+        confidence = getattr(pipeline, 'last_confidence', None)
+        late = MainWindow._speech_late(self)   # os testes chamam com um SimpleNamespace
+        if not late and (not isinstance(confidence, float) or confidence >= -0.5):
+            return False
+        if getattr(self, '_wake_score', None) is not None:   # chamou pelo nome (o áudio inicial corta o nome do texto)
+            return False
+        pendings = getattr(self._orchestrator, '_pendings', None)
+        now = time.monotonic()   # cada oferta é um prazo ou uma tupla que começa pelo prazo; a vencida não conta
+        if callable(pendings) and any(value is not None and (value if isinstance(value, float) else value[0]) > now
+                                      for value in pendings()):   # resposta a uma oferta viva
             return False
         if re.search(r'\b(?:therion|terion|eterion)\b', text, re.I):
             return False
         orchestrator = self._orchestrator
         if (getattr(self, '_conversation_awaiting_response', False) or getattr(orchestrator, 'confirmation_id', None)
                 or getattr(getattr(orchestrator, '_conversation_frame', None), 'question', None)
-                or '?' in (getattr(self, '_last_conversation_spoken', '') or '')):
+                or ('?' in (getattr(self, '_last_conversation_spoken', '') or '')   # 23/11: a pergunta vale 30 s
+                    and now - getattr(self, '_last_conversation_spoken_at', 0.0) <= 30)):
             return False
+        if late:
+            return True   # fora da janela, nem regra fixa passa sem o nome
         from therion.core.routes import fixed_route
         return fixed_route(text) is None
 
@@ -2285,12 +2366,19 @@ class MainWindow(QMainWindow):
         if getattr(self, '_conversation_mode', False) and generation != self._conversation_capture_generation:
             return
         if error == 'voice_unclear_audio':
-            self._append('Therion', 'Não entendi o áudio com segurança. Repita a frase ou digite o pedido.')
-            if getattr(self, '_conversation_mode', False):
+            conversation = getattr(self, '_conversation_mode', False)
+            # 23/11: na conversa, áudio confuso sem o nome e fora da janela é fundo (TV, vídeo): silêncio, sem reabrir a janela.
+            to_him = not conversation or getattr(self, '_wake_score', None) is not None or not self._speech_late()
+            if to_him:
+                self._append('Therion', 'Não entendi o áudio com segurança. Repita a frase ou digite o pedido.')
+            if conversation:
+                self._wake_outcome('áudio confuso' if to_him else 'sem fala')   # 23/11: não volta como "turno descartado" na escuta seguinte
+                if to_him:
+                    self._conversation_heard_at = time.monotonic()   # o "Não entendi" pede para repetir: a janela começa aqui
                 self._conversation_capture_generation = None
                 self._try_conversation_listen()
             return
-        self._end_conversation()
+        self._end_conversation('falha da transcrição')
         if error == 'voice_memory_exhausted':
             self._append("Therion", 'A transcrição falhou ao alocar memória. '
                          'Encerrei a conversa por voz; o histórico e a confirmação pendente foram preservados. '
@@ -2304,6 +2392,9 @@ class MainWindow(QMainWindow):
         if isinstance(cycle, VoiceCycle) and self._voice_pipeline.state != state:
             return
         """Atualiza texto do botão de acordo com o estado do pipeline."""
+        wake = getattr(self, '_wake', None)
+        if wake is not None:   # gravando, o nome não importa: o detector descansa
+            (wake.pause if state == VoicePipeline.STATE_RECORDING else wake.resume)()
         if not hasattr(self, "_voice_button"):
             return
         dashboard = getattr(self, '_dashboard', None)
@@ -2425,6 +2516,7 @@ class MainWindow(QMainWindow):
         if self._closing:return
         was_requested=self._quit_requested
         self._quit_requested=True
+        self._stop_wake()
         dashboard = getattr(self, '_dashboard', None)
         if dashboard is not None:
             dashboard.cancel()
@@ -2435,7 +2527,7 @@ class MainWindow(QMainWindow):
             for worker in (self._command_worker,self._confirmation_worker):
                 token=getattr(worker,'cancelled',None)
                 if token is not None:token.set()
-        self._end_conversation()
+        self._end_conversation('saindo')
         self._stop_speech()
         self._shutdown_voice()
         if dashboard is not None and dashboard.busy:
@@ -2470,13 +2562,209 @@ class MainWindow(QMainWindow):
         self._shut_mini_orb()
         self._app.quit()
 
+    def _wake_path(self):
+        path = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Therion', 'wake', 'therion.onnx')
+        return path if (self._config.get('ui') or {}).get('wake_word') is True and os.path.isfile(path) else None
+
+    def _start_wake(self):
+        """Palavra de ativação (ui.wake_word): só com o modelo baixado; sem ele o Therion segue como antes.
+        Também religa a escuta pelo controle "Nome" (23/11): a ligação dos sinais e o som são feitos uma vez só."""
+        path = self._wake_path()
+        if path is None:
+            return False
+        if not self._wake_wired:
+            self._wake_wired = True
+            self._wake_heard.connect(self._on_wake)
+            self._wake_problem.connect(self._on_wake_problem)
+        threshold = (self._config.get('wake') or {}).get('threshold', 0.7)
+        listener = WakeListener(path, self._emit_wake, threshold=threshold, on_problem=self._emit_wake_problem)
+        if not listener.start():
+            return False
+        self._wake = listener
+        self._wake_trouble = False
+        self._wake_offered = True
+        if self._wake_sound is None:
+            self._app.aboutToQuit.connect(self._stop_wake)
+            from PySide6.QtMultimedia import QSoundEffect
+            from PySide6.QtCore import QUrl
+            self._wake_sound = QSoundEffect(self)   # carregado já: o som sai na hora do nome
+            self._wake_sound.setSource(QUrl.fromLocalFile(str(_WAKE_SOUND_PATH)))
+            self._wake_sound.setVolume(0.35)
+        self._wake_state_changed()
+        return True
+
+    def _wake_state(self):
+        """'on' | 'off' | 'problem' | None (sem escuta pelo nome disponível: o controle some)."""
+        if self._wake is not None:
+            return 'problem' if self._wake_trouble else 'on'
+        return 'off' if self._wake_offered and self._wake_path() is not None else None
+
+    def _wake_state_changed(self):
+        """Um só lugar que atualiza o ponto "Nome", a mini orbe e a bandeja."""
+        state = self._wake_state()
+        dashboard = getattr(self, '_dashboard', None)
+        if dashboard is not None:
+            dashboard._render_health(dashboard.service_health())
+        if getattr(self, '_mini_orb', None) is not None:
+            self._mini_orb.set_wake(state)
+        action = getattr(self, '_wake_action', None)
+        if action is not None:
+            action.setVisible(state is not None)
+            action.setChecked(state in ('on', 'problem'))
+
+    def _wake_enable(self):
+        if self._wake is not None:   # com problema: recomeça do zero
+            self._stop_wake()
+        if not self._start_wake():
+            self._append('Therion', 'Não consegui religar a escuta pelo nome.')
+        self._wake_state_changed()
+
+    def _toggle_wake(self):
+        """Clique no ponto "Nome": liga e desliga só nesta sessão (não grava ui.wake_word)."""
+        if self._wake_state() == 'on':
+            self._stop_wake()
+        else:
+            self._wake_enable()
+
+    def _on_wake_menu(self, checked=True):
+        if checked:
+            self._wake_enable()
+        else:
+            self._stop_wake()
+
+    def _emit_wake(self, audio, score):
+        # Roda na entrega do disparo (thread do detector): a marca lida aqui é a deste disparo.
+        mark = getattr(self._wake, 'wake_mark', None)
+        try:
+            self._wake_heard.emit(audio, float(score), mark)
+        except RuntimeError:   # janela já destruída
+            pass
+
+    def _emit_wake_problem(self, kind):
+        try:
+            self._wake_problem.emit(kind)
+        except RuntimeError:
+            pass
+
+    def _stop_wake(self):
+        # Antes de sair do Qt: a thread do detector não pode emitir para uma janela destruída.
+        wake, self._wake = getattr(self, '_wake', None), None
+        if wake is not None:
+            wake.stop()
+        self._wake_trouble = False
+        if not (self._closing or self._quit_requested):
+            self._wake_state_changed()
+
+    @Slot(str)
+    def _on_wake_problem(self, kind):
+        if self._wake is None:   # 23/11: aviso que já estava na fila quando a escuta foi desligada
+            return
+        self._wake_trouble = True
+        self._wake_state_changed()
+        self._append('Therion', 'Não consegui abrir o microfone para ouvir meu nome; tento de novo sozinho.'
+                     if kind == 'microfone' else 'O detector do meu nome falhou; tento de novo sozinho.')
+
+    def _play_wake_sound(self):
+        if self._wake_sound is not None:
+            self._wake_sound.play()
+
+    def _wake_log(self, score, outcome):
+        log = getattr(self, '_conversation_log', None)
+        if isinstance(log, ConversationLog):
+            log.event(f'acordou pelo nome · pontuação {score:.2f} · {outcome}')
+
+    def _wake_outcome(self, outcome):
+        score, self._wake_score = getattr(self, '_wake_score', None), None
+        if score is not None:
+            self._wake_log(score, outcome)
+
+    def _wake_ignored(self):
+        if self._closing or self._quit_requested:
+            return 'encerrando'
+        if self._wake is None:   # disparo que já estava na fila quando o detector desligou
+            return 'escuta pelo nome desligada'
+        if self._processing:
+            return 'pedido em andamento'
+        pipeline = self._voice_pipeline
+        if self._wake_turn is not None or (pipeline is not None and pipeline.state != VoicePipeline.STATE_IDLE):
+            return 'turno de voz aberto'
+        speech = self._speech_output
+        spoken = getattr(speech, 'spoken_text', None)
+        spoken = spoken if isinstance(spoken, str) else self._speech_text
+        if (speech is not None and speech.state not in {'idle', 'warming'}
+                and 'therion' in (spoken or '').casefold()):
+            return 'a fala tem o nome'   # o detector ouviu a própria voz do Therion
+        return None
+
+    def _wake_preroll(self, audio):
+        """O áudio depois do nome, lido do detector só quando o microfone da captura já abriu."""
+        mark, since = self._wake_mark, getattr(self._wake, 'since', None)
+        if mark is None or not callable(since):
+            return audio
+
+        def late():
+            fresh = since(mark)
+            return fresh if len(fresh) >= len(audio) else audio   # saiu do buffer: fica a foto do disparo
+        return late
+
+    @Slot(object, float, object)
+    def _on_wake(self, audio, score, mark=None):
+        """O detector ouviu o nome: abre um turno de voz que começa pelo áudio dito logo depois dele."""
+        if self._wake_trouble:   # um disparo real prova que o microfone voltou
+            self._wake_trouble = False
+            self._wake_state_changed()
+        reason = self._wake_ignored()
+        if reason is None and not self._conversation_mode and (self._pending_plan is not None or self._speech_output is None):
+            reason = 'conversa por voz indisponível'
+        if reason is not None:
+            self._wake_log(score, 'ignorado: ' + reason)
+            return
+        self._wake_turn = audio   # antes de parar a fala: o reaquecimento da voz não pode travar a captura
+        self._wake_mark = mark
+        speech = self._speech_output
+        speaking = speech is not None and speech.state not in {'idle', 'warming'}
+        if speaking:
+            self._stop_speech()
+            # 23/11 ao vivo: no barge-in o áudio inicial começa onde a fala parou. Do fim do nome até aqui
+            # o microfone ouviu a cauda da voz do Therion, e a pausa do usuário fechava a captura antes do pedido.
+            self._wake_turn = audio = audio[:0]
+            now = getattr(self._wake, 'mark', None)
+            self._wake_mark = now() if callable(now) else None
+        # Fala parada pelo nome, ou voz reaquecendo de uma parada anterior: nada disso é eco, grava já.
+        if speaking or (speech is not None and speech.state == 'warming'):
+            cycle = getattr(self._voice_pipeline, 'cycle', None)
+            if isinstance(cycle, VoiceCycle):
+                cycle.barge_in()
+        if not self._conversation_mode:
+            # Grava antes de abrir a conversa: o aquecimento da voz trava novas capturas, e a fala logo
+            # depois do nome ("Therion, abre o Discord") se perderia esperando por ele.
+            pipeline = self._voice_pipeline
+            early = pipeline is not None and pipeline.start(
+                automatic=True, preroll=self._wake_preroll(audio), no_speech_seconds=5.0)
+            self._toggle_conversation()
+            if not self._conversation_mode:
+                if early:
+                    pipeline.cancel()
+                self._wake_turn = None
+                self._wake_log(score, 'ignorado: conversa por voz indisponível')
+                return
+            self._wake_opened = True
+            if early:
+                self._wake_turn = None
+                self._own_conversation_capture(pipeline)
+        self._wake_score = score   # o desfecho (virou pedido, sem fala) chega com o fim do turno
+        self._conversation_heard_at = time.monotonic()   # chamar pelo nome conta como falar com ele (o stop não emite completed)
+        self._update_orbe('listening')
+        self._play_wake_sound()
+        self._try_conversation_listen()
+
     def _shut_mini_orb(self):
         if self._mini_orb is not None:
             self._mini_orb.shut()   # idempotente: fecha o painel, a leitura e o renderizador
 
     def hideEvent(self, event) -> None:
         if not self.isMinimized() and not self._changing_window_mode:
-            self._end_conversation()
+            self._end_conversation('janela escondida')
             if hasattr(self, '_voice_pipeline'):
                 self._cancel_voice_if_active()
             self._stop_speech()
@@ -2484,7 +2772,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Oculta na bandeja ou adia o fechamento até a operação terminar."""
-        self._end_conversation()
+        self._end_conversation('janela fechada')
         self._stop_speech()
         dashboard = getattr(self, '_dashboard', None)
         if dashboard is not None and dashboard.busy:
@@ -2496,6 +2784,7 @@ class MainWindow(QMainWindow):
         if self._closing:
             if self._tray_icon:
                 self._tray_icon.hide()
+            self._stop_wake()
             self._shut_mini_orb()
             super().closeEvent(event)
             return
@@ -2516,6 +2805,8 @@ class MainWindow(QMainWindow):
                 self._tray_icon.hide()
             if hasattr(self._orchestrator, 'close'):
                 self._orchestrator.close()
+            self._closing = True
+            self._stop_wake()
             self._shut_mini_orb()
             super().closeEvent(event)
 
@@ -2534,6 +2825,7 @@ class MainWindow(QMainWindow):
         if getattr(self, '_speech_output', None) is not None:
             self._speech_output.stop()
         if getattr(self, '_conversation_mode', False) and not self._processing:
+            self._conversation_heard_at = time.monotonic()   # 23/11: Parar conta como falar com ele (o stop não emite completed)
             if not self._speech_output.is_ready:
                 self._speech_output.warmup()
             QTimer.singleShot(200, self._try_conversation_listen)
@@ -2545,7 +2837,9 @@ class MainWindow(QMainWindow):
             self._sync_mini_orb()
         cycle = getattr(getattr(self, '_voice_pipeline', None), 'cycle', None)
         if isinstance(cycle, VoiceCycle):
-            cycle.playback(state in {'warming','synthesizing','playing'})
+            # Com o turno do nome pendente, reaquecer a voz (parada pelo nome) não trava a captura.
+            cycle.playback(state in {'synthesizing','playing'}
+                           or (state == 'warming' and getattr(self, '_wake_turn', None) is None))
         self._stop_speech_button.setEnabled(state != 'idle')
         self._listen_button.setText('Gerando voz…' if state in {'synthesizing', 'warming'} else 'Ouvir')
         self._listen_button.setEnabled(state == 'idle' and bool(self._speech_text) and not self._processing and self._pending_plan is None and not self._conversation_mode)
@@ -2565,7 +2859,7 @@ class MainWindow(QMainWindow):
 
     def _on_speech_failed(self, message):
         self._preparation.finish('speech', 'failed')
-        self._end_conversation()
+        self._end_conversation('voz falhou')
         self._append('Therion', message)
         self._update_orbe('error')
 
@@ -2601,11 +2895,12 @@ class MainWindow(QMainWindow):
 
     def _toggle_conversation(self):
         if self._conversation_mode:
-            self._end_conversation()
+            self._end_conversation('botão')
             return
         if self._processing or self._pending_plan is not None or not self._speech_output:
             return
         self._conversation_mode = True
+        self._conversation_heard_at = time.monotonic()   # abrir a conversa conta como falar com ele
         self._conversation_generation += 1
         self._begin_preparation()
         self._conversation_primed = False
@@ -2616,7 +2911,7 @@ class MainWindow(QMainWindow):
         self._speech_output.keep_warm = True
         self._speech_output.stop()
         if not self._speech_output.warmup():
-            self._end_conversation()
+            self._end_conversation('voz não aqueceu')
             return
         self._on_voice_clicked()
         if not self._conversation_mode:
@@ -2708,7 +3003,7 @@ class MainWindow(QMainWindow):
         if not self._conversation_mode:
             return
         if not success:
-            self._end_conversation()
+            self._end_conversation('IA não preparou')
             self._append('Therion', 'Não foi possível preparar a IA local para conversar.')
             return
         self._try_conversation_listen()
@@ -2727,23 +3022,40 @@ class MainWindow(QMainWindow):
             if cycle.state(self._voice_pipeline.state) == 'rearming':
                 QTimer.singleShot(50, self._try_conversation_listen)
             return
-        if self._processing or not self._ai_warm_ready:
+        wake_turn = getattr(self, '_wake_turn', None)
+        # Turno aberto pelo nome grava logo, sem esperar IA e voz aquecerem: a fala depois do nome não pode se perder.
+        if self._processing or not (self._ai_warm_ready or wake_turn is not None):
             return
-        if not self._conversation_primed and not self._preparation.ready:
+        if wake_turn is None and not self._conversation_primed and not self._preparation.ready:
             return
-        if not self._speech_output.is_ready and not self._conversation_primed:
+        if wake_turn is None and not self._speech_output.is_ready and not self._conversation_primed:
             return
         if self._speech_output.state not in {'idle', 'warming'}:
             return
         pipeline = self._voice_pipeline
         if pipeline is None or pipeline.state != VoicePipeline.STATE_IDLE:
             return
+        if wake_turn is None and getattr(self, '_wake_end_after_reply', False) and self._speech_output.state == 'idle':
+            # 23/11 ao vivo: "para de me ouvir" e a resposta parou sem "completed" (botão parar): não abre outra escuta.
+            self._end_conversation(self._wake_end_after_reply)
+            return
         pipeline.set_fast_mode(False)
-        if not pipeline.start(automatic=True):
-            self._end_conversation()
+        if wake_turn is None:   # turno novo sem o nome: um disparo ainda sem desfecho não vale mais para ele
+            self._wake_outcome('ignorado: turno descartado')
+        listen = ({'preroll': self._wake_preroll(wake_turn), 'no_speech_seconds': 5.0} if wake_turn is not None
+                  else {'no_speech_seconds': 8.0} if getattr(self, '_wake_opened', False) else {})
+        if not pipeline.start(automatic=True, **listen):
+            self._end_conversation('microfone não abriu')
             self._append('Therion', 'Não foi possível abrir o microfone. Verifique o dispositivo.')
             return
+        self._wake_turn = None
+        self._own_conversation_capture(pipeline)
+
+    def _own_conversation_capture(self, pipeline):
+        """A captura que acabou de abrir é o turno atual da conversa."""
         self._conversation_capture_started_at = time.monotonic()
+        if not self._conversation_primed:   # 23/11: a preparação pode passar de 8 s; a janela começa no "Ouvindo…"
+            self._conversation_heard_at = self._conversation_capture_started_at
         self._conversation_capture_generation = pipeline.generation
         self._conversation_confirmation_plan = self._pending_plan
         self._conversation_confirmation_token = self._orchestrator.confirmation_id
@@ -2759,7 +3071,7 @@ class MainWindow(QMainWindow):
         if expired is not None:
             self._invalidate_ai_readiness()
             name = {'ai': 'IA local', 'transcription': 'transcrição', 'speech': 'voz'}[expired]
-            self._end_conversation()
+            self._end_conversation('preparação vencida')
             self._append('Therion', f'A preparação de {name} excedeu o tempo limite. '
                          'Você pode continuar digitando ou tentar conversar por voz novamente.')
             return
@@ -2773,16 +3085,21 @@ class MainWindow(QMainWindow):
             self._try_conversation_listen()
             return
         if pipeline.state == VoicePipeline.STATE_RECORDING and pipeline.input_stalled:
-            self._end_conversation()
+            self._end_conversation('microfone parado')
             self._append('Therion', 'O microfone parou de enviar áudio. Verifique a conexão e abra a conversa novamente.')
             return
         if pipeline.state == VoicePipeline.STATE_RECORDING and pipeline.utterance_complete:
             if getattr(pipeline, 'endpoint_reason', None) == 'detector_error':
-                self._end_conversation()
+                self._end_conversation('detector de fim de fala')
                 self._append('Therion', 'A detecção de fim de fala falhou. Encerrei a escuta; '
                              'você pode continuar digitando ou iniciar a conversa novamente.')
                 return
+            if getattr(pipeline, 'endpoint_reason', None) == 'no_speech' and getattr(self, '_wake_opened', False):
+                self._wake_outcome('sem fala')
+                self._end_conversation('sem fala')   # ninguém falou depois do nome (ou na continuação): volta a dormir
+                return
             if not pipeline.has_speech:
+                self._wake_outcome('sem fala')
                 pipeline.cancel()
                 self._try_conversation_listen()
                 return
@@ -2794,7 +3111,7 @@ class MainWindow(QMainWindow):
         if not self._conversation_mode:
             return
         if not self._speech_text:
-            self._end_conversation()
+            self._end_conversation('resposta vazia')
             return
         self._last_conversation_spoken = self._speech_text
         intro=getattr(self,'_briefing_intro',None)
@@ -2832,11 +3149,15 @@ class MainWindow(QMainWindow):
                     self._speech_output.speak(tail)
                     return
             elif self._processing:return
+        if self._conversation_mode and self._wake_end_after_reply:
+            self._end_conversation(self._wake_end_after_reply)
+            return
         if self._conversation_mode:
+            self._conversation_heard_at = self._last_conversation_spoken_at = time.monotonic()   # a janela de 8 s da resposta começa aqui
             self._conversation_listen_after = time.monotonic() + 0.6
             QTimer.singleShot(600, self._try_conversation_listen)
 
-    def _end_conversation(self):
+    def _end_conversation(self, reason=''):
         narration=getattr(self,'_progress_narration',None)
         if narration is not None:narration.cancel()
         self._briefing_intro=None
@@ -2845,6 +3166,10 @@ class MainWindow(QMainWindow):
         for worker in (self._command_worker, self._confirmation_worker):
             if isinstance(worker, (_CommandWorker, _ConfirmationWorker)) and worker.conversation_generation is not None:
                 worker.cancelled.set()
+        self._wake_outcome('ignorado: conversa encerrada' + (f' ({reason})' if reason else ''))   # 23/11: o motivo mostra o caminho
+        self._wake_turn = None
+        self._wake_opened = False
+        self._wake_end_after_reply = False
         self._conversation_mode = False
         self._last_conversation_spoken = ''
         self._conversation_listen_after = 0.0

@@ -111,7 +111,7 @@ def test_argumentos_exatos_transcribe():
     call = model.calls[0]
     assert np.array_equal(call["audio"], audio)
 
-    expected_hotwords = "Therion, Obsidian, Segundo Cérebro, cancele, abre, Bom dia, Boa tarde, Boa noite, tarefa, conclua"
+    expected_hotwords = "Therion, Obsidian, Segundo Cérebro, cancele, abre, Bom dia, Boa tarde, Boa noite, tarefa, conclua, foco, modo de jogo"
     assert call["kwargs"] == {
         "language": "pt",
         "beam_size": 5,

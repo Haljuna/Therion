@@ -23,10 +23,22 @@ _PC = re.compile(
     r'|como (?:esta|ta) (?:a memoria|a saude) do (?:pc|computador)|(?:saude|estado) do (?:pc|computador)' + _POLITE)
 _PROJECT = re.compile(
     r'(?:como (?:esta|ta|anda|vai)|(?:qual (?:e )?)?(?:o )?(?:status|estado|situacao) d[oe]) (?:o |a )?(projeto )?(.+?)' + _POLITE)
-_GAME = r'(?:o |a )?mod[oa]s? (?:de )?(?:jogo|game)'  # o Whisper ouve "moda de jogo"
-_GAME_ON = re.compile(r'(?:(?:ativa|ative|ativar|liga|ligue|ligar|entra n|entre n|entrar n|coloca n|inicia|inicie)(?:o | o | )?)?' + _GAME + '|vou jogar(?: agora)?' + _POLITE)
-_GAME_OFF = re.compile(r'(?:desativa|desative|desativar|desliga|desligue|desligar|sai d|saia d|sair d|encerra|encerre|tira d)(?:o | o | )?' + _GAME
-                       + r'|parei de jogar|terminei de jogar|modo normal' + _POLITE)
+_GAME = r'(?:o |a )?mod[oa]s? (?:de )?(?:jogo|julgo|julho|game)'  # o Whisper ouve "moda de jogo", "modo de julgo", "modo de julho"
+# 24/11: "abre o modo de jogo" foi para o catálogo de apps. Qualquer verbo antes liga ("abre", "pode ligar", "deixa no"),
+# menos pergunta, negação, frase dupla com "e" (essa é da cleanup_then_game ou da IA) e verbo de desligar
+# que a _GAME_OFF não conheça ("encerro" nunca pode ligar).
+_OFF_STEM = r'(?:desl|desat|encerr|fech|paro |pare |termin|acab|cancel|apag|sai |saia |saio |sair |tir|chega)'   # "vai para" liga
+_GAME_ON = re.compile(r'(?:(?!(?:o que|como|qual|quando|onde|por ?que|porque|pra que|para que|sobre)\b)'
+                      r'(?:(?!(?:e|nao|nunca|sem) |' + _OFF_STEM + r')[a-z]+ ){0,6}'
+                      + _GAME + r'(?: (?:pra|para) mim| agora| ai| ja)*|vou jogar(?: agora)?)' + _POLITE)
+_GAME_OFF = re.compile(r'(?:(?:(?:pode|quero|vamos|vou|voce pode|da pra|consegue) )?'
+                       r'(?:desativa|desative|desativar|desativo|desliga|desligue|desligar|desligo|sai d|saia d|sair d|saio d|encerra|encerre|encerrar|encerro|tira d|tirar d|tiro d'
+                       r'|fecha|feche|fechar|fecho|para|pare|parar|paro|termina|termine|terminar|termino|acaba|acabe|acabar|acabo'
+                       r'|cancela|cancele|cancelar|cancelo|apaga|apague|apagar|apago)'
+                       r'(?:o | o | )?' + _GAME + r'(?: (?:pra|para) mim| agora| ai| ja)*'
+                       r'|parei de jogar|terminei de jogar|modo normal)' + _POLITE)
+_VAULT = re.compile(r'(?:como (?:esta|ta|anda|vai)|(?:qual (?:e )?)?(?:o )?(?:status|estado|situacao) d[oe]) (?:o |meu )?segundo cerebro' + _POLITE)
+_WAKE_OFF = re.compile(r'(?:para|pare|parar) de me (?:ouvir|escutar)' + _POLITE)
 _GB = 1024 ** 3
 
 
@@ -45,14 +57,22 @@ def configured_projects(config=None):
 def game_mode_request(command):
     """True liga, False desliga, None não é sobre o modo jogo."""
     # "Aham, desliga o modo de jogo": a interjeição da fala não muda o pedido.
-    text = re.sub(r'^(?:aham|ah|ok|ta|beleza|mano|entao|agora|isso)[, ]+', '', control(command).rstrip('?!. '))
+    text = re.sub(r'^(?:aham|ah|ok|ta|beleza|mano|entao|agora|isso|e)[, ]+', '', control(command).rstrip('?!. '))
+    parts = {part for part in re.split(r'[.!?]\s*', text) if part}
+    if len(parts) == 1:   # 24/11: "Abre o modo de jogo. Abre o modo de jogo." (a mesma frase duas vezes)
+        text = parts.pop()
     if _GAME_OFF.fullmatch(text):
         return False
     return True if _GAME_ON.fullmatch(text) else None
 
 
+def wake_off_request(command):
+    """'Therion, para de me ouvir': desliga a palavra de ativação até reiniciar."""
+    return bool(_WAKE_OFF.fullmatch(control(command).rstrip('?!. ')))
+
+
 def report_request(command, projects=None):
-    """('day',) | ('pc',) | ('game', ligar) | ('project', nome, caminho) | ('unknown_project', nomes) | None."""
+    """('day',) | ('pc',) | ('vault',) | ('game', ligar) | ('project', nome, caminho) | ('unknown_project', nomes) | None."""
     text = control(command).rstrip('?!. ')
     game = game_mode_request(command)
     if game is not None:
@@ -61,6 +81,8 @@ def report_request(command, projects=None):
         return ('day',)
     if _PC.fullmatch(text):
         return ('pc',)
+    if _VAULT.fullmatch(text):
+        return ('vault',)
     match = _PROJECT.fullmatch(text)
     if not match:
         return None
@@ -86,6 +108,24 @@ def _git(path, *args):
 
 def _plural(count, one, many):
     return f'{count} {one if count == 1 else many}'
+
+
+def vault_report(vault):
+    """Só o que se lê na hora: quantos itens esperam na Entrada (contar o cofre todo leva ~20 s)."""
+    entrada = Path(vault) / '00 - Entrada'
+    if not entrada.is_dir():
+        return 'Não encontrei a pasta do Segundo Cérebro.'
+    try:
+        items = [p for p in entrada.iterdir() if p.is_file() and p.name != 'Entrada.md' and not p.name.startswith('.')]
+        attachments = entrada / 'Anexos para organizar'
+        if attachments.is_dir():
+            items += [p for p in attachments.iterdir() if not p.name.startswith('.')]
+    except OSError:
+        return 'Não consegui ler a Entrada do Segundo Cérebro agora.'
+    if not items:
+        return 'No Segundo Cérebro, a Entrada está vazia: nada esperando organização.'
+    noun = 'item esperando' if len(items) == 1 else 'itens esperando'
+    return f'No Segundo Cérebro, a Entrada tem {len(items)} {noun} organização.'
 
 
 def project_note(name, vault=None):
@@ -247,6 +287,9 @@ def answer(command, host):
             return pc_report(_measure())
         except (OSError, AttributeError):
             return 'Não consegui medir a memória e os discos agora.'
+    if request[0] == 'vault':
+        from therion.context.second_brain import SecondBrainReader
+        return vault_report(SecondBrainReader.DEFAULT_VAULT_ROOT)
     if request[0] == 'project':
         return project_status(request[1], request[2], note=project_note(request[1]))
     names = ', '.join(request[1])

@@ -42,7 +42,7 @@ class VoiceTranscriptionService(QObject):
     # "abre" evita que o comando de abrir aplicativo seja transcrito como "abril".
     # Saudações abrem o panorama; em 03/11 "Boa noite" saiu como "Banuichi".
     # "tarefa"/"conclua" evitam "Come a tarefa" no lugar de "Qual é a tarefa"/"Conclua a tarefa".
-    HOTWORDS: str = "Therion, Obsidian, Segundo Cérebro, cancele, abre, Bom dia, Boa tarde, Boa noite, tarefa, conclua"
+    HOTWORDS: str = "Therion, Obsidian, Segundo Cérebro, cancele, abre, Bom dia, Boa tarde, Boa noite, tarefa, conclua, foco, modo de jogo"
     # Ancora o modelo no português falado: em 03/11 "Boa noite" saiu como "Bandwitch" (inglês).
     INITIAL_PROMPT: str = "Conversa em português do Brasil com o assistente Therion."
 

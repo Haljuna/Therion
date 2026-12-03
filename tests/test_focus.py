@@ -43,6 +43,9 @@ def host():
     ('quero focar', ('start', None)),
     ('começa um foco', ('start', None)),
     ('foco 200 minutos', ('start', 200)),
+    ('foco em', ('ask_duration',)),
+    ('foco de', ('ask_duration',)),
+    ('ativa o modo foco por', ('ask_duration',)),
     ('mais 10 minutos', ('extend', 10)),
     ('estica o foco em 15 minutos', ('extend', 15)),
     ('sai do foco', ('stop',)),
@@ -59,7 +62,7 @@ def test_focus_request(phrase, expected):
     assert focus_request(phrase) == expected
 
 
-@pytest.mark.parametrize('phrase', ['pausa', 'o foco da câmera está errado', 'me lembra de focar', 'mais café', 'quanto custa', 'abre o foco'])
+@pytest.mark.parametrize('phrase', ['pausa', 'o foco da câmera está errado', 'me lembra de focar', 'mais café', 'quanto custa'])
 def test_not_focus_phrases(phrase):
     assert focus_request(phrase) is None
 
@@ -78,8 +81,8 @@ def test_start_spoken_duration(box, host):
 
 
 def test_start_limits(box, host):
-    for phrase in ('foco 200 minutos', 'foco 3 minutos'):
-        assert answer(phrase, host, NOW) == ('Dá para focar de 5 a 180 minutos.', None)
+    for phrase in ('foco 200 minutos', 'foco 0 minutos'):
+        assert answer(phrase, host, NOW) == ('Dá para focar de 1 a 180 minutos.', None)
     assert box.state().phase == 'off'
 
 
@@ -131,13 +134,14 @@ def test_stop_without_focus_or_right_away(box, host):
 
 
 def test_pause_by_phrase_and_end_of_pause(box, host):
+    box.add_minutes(NOW.date(), 50)   # um foco já concluído hoje
     text, payload = answer('pausa de 10 minutos', host, NOW)
     assert text == 'Pausa de 10 minutos, até as 15h.' and payload['phase'] == 'pause' and payload['minutes'] == 10
     assert answer('quanto falta', host, NOW + timedelta(minutes=4))[0] == 'Faltam 6 minutos de pausa.'
     assert answer('faz uma pausa', host, NOW + timedelta(minutes=4)) == ('Você já está em pausa; faltam 6 minutos.', None)
     text, payload = answer('sai da pausa', host, NOW + timedelta(minutes=5))
     assert text == 'Pausa encerrada.' and payload['phase'] == 'off'
-    assert box.today(NOW.date()) == 0                     # pausa não conta
+    assert box.today(NOW.date()) == 50                    # pausa não conta (só o foco de antes)
     assert answer('sai da pausa', host, NOW) == ('Você não está em pausa.', None)
 
 
@@ -418,3 +422,46 @@ def test_timer_look_warn_last_five_minutes():
     pause = FocusState('pause', START, 10, [])
     look = focus.timer_look(pause, end_at(pause) - timedelta(seconds=120))
     assert look.phase == 'pause' and not look.warn                        # a pausa não fica âmbar
+
+
+def test_pause_without_focus_says_there_is_none(box, host):
+    assert answer('faz uma pausa', host, NOW) == ('Você não está em foco.', None)
+    assert answer('pausa de 10 minutos', host, NOW) == ('Você não está em foco.', None)
+    assert box.state().phase == 'off'
+
+
+def test_dangling_preposition_asks_for_the_duration(box, host):
+    text, payload = answer('foco em', host, NOW)
+    assert text == 'Por quantos minutos? Diga, por exemplo, foco de 50 minutos.' and payload is None
+    assert box.state().phase == 'off'
+
+
+def test_stop_and_natural_end_credit_the_day_the_focus_started(box, host):
+    start = datetime(2026, 11, 18, 23, 40)
+    box.save(FocusState('focus', start, 50, []))
+    assert answer('sai do foco', host, datetime(2026, 11, 19, 0, 10))[1]['minutes'] == 30
+    assert box.today(date(2026, 11, 18)) == 30 and box.today(date(2026, 11, 19)) == 0
+    box.save(FocusState('focus', start, 50, []))
+    focus.settle(datetime(2026, 11, 19, 0, 30))
+    assert box.today(date(2026, 11, 18)) == 80 and box.today(date(2026, 11, 19)) == 0
+
+
+def test_pause_by_phrase_after_focus_settles_and_offer_is_armed(box, host):
+    box.save(FocusState('focus', NOW, 50, []))
+    assert focus.settle(NOW + timedelta(minutes=50)) is not None and box.state().phase == 'off'
+    offer(host, 'pause')
+    text, payload = answer('pausa de 15 minutos', host, NOW + timedelta(minutes=51))
+    assert text.startswith('Pausa de 15 minutos') and payload['minutes'] == 15
+    box.save(FocusState('off', None, 0, []))
+    assert answer('pausa de 15 minutos', host, NOW + timedelta(minutes=80))[0].startswith('Pausa de 15 minutos')   # focus de hoje já contado
+
+
+def test_pause_by_phrase_with_no_focus_today_and_no_offer_is_refused(box, host):
+    box.add_minutes(NOW.date() - timedelta(days=1), 50)
+    assert answer('pausa de 15 minutos', host, NOW) == ('Você não está em foco.', None)
+    offer(host, 'pause')
+    assert answer('pausa de 15 minutos', host, NOW)[1]['phase'] == 'pause'
+
+
+def test_ended_text_without_today_total_drops_hoje():
+    assert 'Hoje' not in ended_text(50, None, None, [], None)

@@ -15,7 +15,7 @@ from pathlib import Path
 from therion.context.language import control
 from therion.core.voice_reminders import PENDING_SECONDS, TERMINAL_MESSAGE, _COUNT, _clock, _count, _duration, _hm
 
-MIN_FOCUS, MAX_FOCUS = 5, 180
+MIN_FOCUS, MAX_FOCUS = 1, 180   # 24/11: qualquer tempo pedido, até "3 minutos de foco"
 MIN_PAUSE, MAX_PAUSE = 1, 60
 DEFAULT_FOCUS, DEFAULT_PAUSE = 50, 10
 HISTORY_DAYS = 30
@@ -25,15 +25,19 @@ NOT_SAVED = 'Não consegui salvar o foco agora.'
 
 _DUR = (rf'(?:(?P<half>meia\s+hora)|(?P<n>{_COUNT})\s*(?P<unit>horas?|h|minutos?|min)'
         rf'(?:\s+e\s+(?:(?P<more_half>meia)|(?P<more>{_COUNT})(?:\s*(?:minutos?|min))?))?)')
-_START = re.compile(
-    r'^(?:(?:ativa|ative|ativar|liga|ligue|ligar|inicia|inicie|iniciar|comeca|comece|comecar|entra|entre|entrar|coloca|bota)\s+'
-    rf'(?:(?:no|o|um|em)\s+)*)?(?:modo\s+)?foco(?:\s+(?:de|por|em))?(?:\s+{_DUR})?$')
+_START_HEAD = (r'^(?:(?:ativa|ative|ativar|liga|ligue|ligar|inicia|inicie|iniciar|comeca|comece|comecar|entra|entre|entrar|coloca|bota|abre|abra|abrir)\s+'
+               r'(?:(?:no|o|um|em)\s+)*)?(?:modo\s+)?foco')
+_START = re.compile(rf'{_START_HEAD}(?:\s+(?:(?:de|por|em)\s+)?{_DUR})?$')
+_DUR_FIRST = re.compile(   # 24/11: "30 minutos de foco" foi para a IA; também "quero / coloca 10 minutos de foco"
+    r'^(?:(?:quero|me\s+da|me\s+de|faz|faca|fazer|coloca|bota|poe|liga|ativa|inicia|comeca|vou\s+fazer|vamos|bora)\s+)?'
+    rf'{_DUR}\s+de\s+foco$')
+_START_DANGLING = re.compile(rf'{_START_HEAD}\s+(?:de|por|em)$')   # preposição sem duração: frase cortada
 _WANT = re.compile(rf'^(?:vou|quero|preciso|vamos)\s+(?:focar|entrar\s+em\s+foco)(?:\s+(?:por|durante|de|em))?(?:\s+{_DUR})?$')
 _EXTEND = re.compile(
     r'^(?:(?:estica|estique|esticar|prolonga|prolongue|prolongar|aumenta|aumente|aumentar)\s+(?:o\s+)?(?:foco\s+)?(?:em\s+|por\s+|mais\s+)?|mais\s+)'
     rf'{_DUR}(?:\s+de\s+foco)?$')
 _STOP = re.compile(
-    r'^(?:(?:sai|saia|sair)\s+do|(?:para|pare|parar|cancela|cancele|cancelar|encerra|encerre|encerrar|acaba|acabe|termina|termine|desativa|desative|desliga|desligue)\s+(?:com\s+)?(?:o\s+)?'
+    r'^(?:(?:sai|saia|sair)\s+do|(?:para|pare|parar|cancela|cancele|cancelar|encerra|encerre|encerrar|acaba|acabe|termina|termine|desativa|desative|desativar|desliga|desligue|desligar|fecha|feche|fechar|fecho|desligo|cancelo|encerro|paro)\s+(?:com\s+)?(?:o\s+)?'
     r'|chega\s+de|fim\s+do)\s*(?:modo\s+)?foco$')
 _LEFT = re.compile(r'^quanto\s+(?:tempo\s+)?(?:falta|resta)(?:\s+(?:do|da|pro|pra|para)\s+(?:o\s+|a\s+)?(?:fim\s+d[oa]\s+)?(?:foco|pausa))?$')
 _PAUSE = re.compile(
@@ -228,7 +232,7 @@ def settle(now):
     if after is before:
         return None
     if before.phase == 'focus':
-        store().add_minutes(end_at(before).date(), before.minutes)
+        store().add_minutes(before.start.date(), before.minutes)
     return before
 
 
@@ -243,12 +247,16 @@ def _minutes(match):
 
 
 def _text(command):
-    return control(command).replace(',', '')
+    return re.sub(r'\bfogo\b', 'foco', control(command).replace(',', ''))   # 24/11: o Whisper ouve "3 minutos de fogo"
 
 
 def focus_request(command):
-    """Sem estado e sem efeito: ('start', min|None), ('extend', min), ('stop',), ('left',), ('pause', min|None), ('stop_pause',) ou None."""
+    """Sem estado e sem efeito: ('start', min|None), ('ask_duration',), ('extend', min), ('stop',), ('left',), ('pause', min|None), ('stop_pause',) ou None."""
     text = _text(command)
+    # 24/11: "foco em estudos" foi para a IA. O assunto não muda o foco; duração ("foco em 30 minutos") continua valendo.
+    topic = re.fullmatch(r'(.*\bfoco)\s+(?:em|nos?|nas?|para|pra|com)\s+(.+)', text)
+    if topic and not re.search(rf'\d|\b(?:minutos?|min|horas?|h|meia)\b', topic[2]):
+        text = topic[1]
     if _STOP_PAUSE.match(text):
         return ('stop_pause',)
     if _STOP.match(text):
@@ -261,7 +269,9 @@ def focus_request(command):
         return ('pause', _minutes(found))
     if _PAUSE_BARE.match(text):
         return ('pause', None)
-    if found := _START.match(text) or _WANT.match(text):
+    if _START_DANGLING.match(text):
+        return ('ask_duration',)
+    if found := _START.match(text) or _WANT.match(text) or _DUR_FIRST.match(text):
         return ('start', _minutes(found) if found['n'] or found['half'] else None)
     return None
 
@@ -375,7 +385,7 @@ def _held_text(held):
 
 def ended_text(minutes_done, today_total, mail, held, suggest_pause):
     """A fala do fim do foco (§6.3), na ordem fixa; cada parte só entra se tiver conteúdo."""
-    parts = [f'Foco de {_duration(minutes_done)} concluído. Hoje são {_total(today_total)} de foco.',
+    parts = [f'Foco de {_duration(minutes_done)} concluído.' + (f' Hoje são {_total(today_total)} de foco.' if today_total is not None else ''),
              _mail_text(mail), _held_text(held),
              f'Que tal {_duration(suggest_pause)} de pausa?' if suggest_pause else None]
     return ' '.join(part for part in parts if part)
@@ -476,7 +486,13 @@ def _start(minutes, state, now):
     return _begin('focus', minutes, now)
 
 
-def _pause(minutes, state, now):
+def _ask_duration(state, now):
+    if _active(state, now) and state.phase == 'focus':
+        return _start(None, state, now)
+    return f'Por quantos minutos? Diga, por exemplo, foco de {DEFAULT_FOCUS} minutos.', None
+
+
+def _pause(minutes, state, now, offered=False):
     if _active(state, now):
         who = 'Você está em foco' if state.phase == 'focus' else 'Você já está em pausa'
         return f'{who}; {_faltam(_left(state, now))}.', None
@@ -484,6 +500,9 @@ def _pause(minutes, state, now):
         minutes = pause_minutes()
     if not MIN_PAUSE <= minutes <= MAX_PAUSE:
         return f'Dá para fazer pausas de {MIN_PAUSE} a {MAX_PAUSE} minutos.', None
+    # A pausa por frase vem depois de um foco: com a oferta de pausa pendente ou com foco já concluído hoje.
+    if state.phase == 'off' and not offered and not store().today(now.date()):
+        return 'Você não está em foco.', None
     return _begin('pause', minutes, now)
 
 
@@ -508,7 +527,7 @@ def _stop(state, now):
         return 'Você não está em foco.', None
     done = min(state.minutes, max(0, int((now - state.start).total_seconds() // 60)))
     if done:
-        store().add_minutes(now.date(), done)
+        store().add_minutes(state.start.date(), done)
     return 'Foco encerrado.', {'phase': 'off', 'minutes': done, 'start': state.start.isoformat(timespec='seconds'),
                                'ended': True, 'held': list(state.held)}
 
@@ -535,8 +554,9 @@ def _accept(kind, state, now):
 def answer(command, host, now=None):
     """(texto, ui_payload) ou None. Ofertas pendentes valem 2 min e só para a próxima frase."""
     now = (now or datetime.now()).replace(microsecond=0)
+    spent = getattr(host, '_focus_offer', None)
     routed = _route(command, host, now)
-    if getattr(host, '_focus_offer', None) is not None:
+    if spent is not None and host._focus_offer is spent:   # uma oferta armada por outro no meio do turno é outro objeto e fica
         host._focus_offer = None
     if routed is None:
         return None
@@ -547,6 +567,8 @@ def answer(command, host, now=None):
     try:
         if kind == 'start':
             return _start(args[0], state, now)
+        if kind == 'ask_duration':
+            return _ask_duration(state, now)
         if kind == 'extend':
             return _extend(args[0], state, now)
         if kind == 'stop':
@@ -554,7 +576,7 @@ def answer(command, host, now=None):
         if kind == 'left':
             return _how_long(state, now, text)
         if kind == 'pause':
-            return _pause(args[0], state, now)
+            return _pause(args[0], state, now, bool(spent and spent[1] == 'pause' and time.monotonic() < spent[0]))
         if kind == 'stop_pause':
             return _stop_pause(state)
         if kind == 'accept':
