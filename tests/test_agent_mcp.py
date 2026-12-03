@@ -60,3 +60,100 @@ def test_mcp_schema_change_is_not_trusted(registration):
 def test_mcp_registration_rejects_unsupported_execution_and_schema(registration,mutation):
     mutation(registration)
     with pytest.raises(ValueError):validate_registry([registration])
+
+
+@pytest.mark.parametrize('effect',['read','write','confirm'])
+def test_effect_levels_accepted(registration,effect):
+    registration['tools'][0]['effect']=effect
+    assert validate_registry([registration])[0]['tools'][0]['effect']==effect
+
+
+FASTMCP_SCHEMA={'type':'object','title':'x','properties':{'v':{'title':'V','default':None,
+    'anyOf':[{'type':'integer','minimum':0,'maximum':100},{'type':'null'}]}},'required':[]}
+
+
+def test_fastmcp_schema_keys_accepted(registration):
+    registration['tools'][0]['inputSchema']=FASTMCP_SCHEMA
+    validate_registry([registration])
+
+
+@pytest.mark.parametrize('size',[0,5])
+def test_anyof_limits(registration,size):
+    registration['tools'][0]['inputSchema']={'type':'object','properties':{'v':{'anyOf':[{'type':'null'}]*size}}}
+    with pytest.raises(ValueError):validate_registry([registration])
+
+
+def test_validate_anyof_arguments():
+    from therion.agent.contracts import AgentError
+    from therion.agent.registry import validate
+    validate({'v':None},FASTMCP_SCHEMA);validate({'v':50},FASTMCP_SCHEMA)
+    with pytest.raises(AgentError):validate({'v':'a'},FASTMCP_SCHEMA)
+
+
+def test_secrets_file_rules(registration,tmp_path):
+    repo=Path(__file__).resolve().parents[1]
+    for bad in ['segredos.json',str(tmp_path/'s.txt'),str(repo/'s.json')]:
+        registration['secrets_file']=bad
+        with pytest.raises(ValueError):validate_registry([registration])
+    outside=str(Path(repo.anchor)/'fora-do-repo'/'s.json')  # tmp_path fica dentro do repo
+    registration['secrets_file']=outside
+    assert validate_registry([registration])[0]['secrets_file']==outside
+
+
+@pytest.fixture
+def env_session(registration,tmp_path,monkeypatch):
+    import therion.integrations.mcp as mcp
+    monkeypatch.setattr(mcp,'REPO',Path(tmp_path.anchor)/'repo-ficticio')  # tmp_path fica dentro do repo
+    server=Path(registration['args'][0])
+    server.write_text(server.read_text(encoding='utf-8').replace(
+        "result={'content':[{'type':'text','text':'PONTE-42 '+row['params']['arguments']['query']}]}",
+        "import os;q=row['params']['arguments']['query'];text=os.environ.get('DEMO_TOKEN','-') if q=='env' else 'x'*int(q);"
+        "result={'content':[{'type':'text','text':text}],'structuredContent':{'ok':True}}"),encoding='utf-8')
+    registration['pinned_files'][str(server)]=hashlib.sha256(server.read_bytes()).hexdigest()
+    registration['tools'][0]['inputSchema']['properties']['query']['maxLength']=100
+    secrets=tmp_path/'segredos.json';registration['secrets_file']=str(secrets)
+    sessions=[]
+    def make(content):
+        if content is not None:secrets.write_text(json.dumps(content),encoding='utf-8')
+        session=mcp.MCPSession(registration);sessions.append(session);return session
+    yield make
+    for session in sessions:session.close()
+
+
+def call(session,query):
+    return session.dispatch('call',{'name':'lookup','arguments':{'query':query}})
+
+
+def test_secret_reaches_server(env_session):
+    result=call(env_session({'DEMO_TOKEN':'abc123'}),'env')
+    assert result['content'][0]['text']=='abc123'
+    assert 'structuredContent' not in result  # só o texto segue para o modelo
+
+
+def test_missing_secret_file_message(env_session):
+    with pytest.raises(ValueError,match='segredos') as error:call(env_session(None),'env')
+    assert 'abc123' not in str(error.value)
+
+
+@pytest.mark.parametrize('content',[{'DEMO_TOKEN':5},{'demo':'abc123'},['abc123']])
+def test_secret_not_in_errors(env_session,content):
+    with pytest.raises(ValueError,match='segredos') as error:call(env_session(content),'env')
+    assert 'abc123' not in str(error.value)
+
+
+def test_response_limit_16000(env_session):
+    session=env_session({'DEMO_TOKEN':'abc123'})
+    assert len(call(session,'12000')['content'][0]['text'])==12000
+    with pytest.raises(ValueError,match='grande demais'):call(session,'17000')
+
+
+def test_mcp_review_lists_levels(registration):
+    from therion.integrations.mcp import review_text
+    base=registration['tools'][0]
+    registration['tools']=[dict(base,name='ler',effect='read'),dict(base,name='tocar',effect='write'),dict(base,name='criar',effect='confirm')]
+    text=review_text([registration])
+    assert 'fixture · ler — leitura' in text and 'fixture · tocar — ação livre' in text and 'fixture · criar — com confirmação' in text
+
+
+def test_content_limit_leaves_margin_for_worker(env_session):
+    with pytest.raises(ValueError,match='grande demais'):call(env_session({'DEMO_TOKEN':'a'}),'15500')

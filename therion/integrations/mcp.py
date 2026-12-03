@@ -1,4 +1,4 @@
-"""Cliente MCP stdio de leitura, para programas cadastrados e fixados por hash.
+"""Cliente MCP stdio para programas cadastrados e fixados por hash.
 
 Implementa o subconjunto initialize/notifications/initialized/tools/list/call
 da especificação 2025-06-18. Não instala servidores, não oferece sampling,
@@ -20,10 +20,16 @@ from therion.agent.proposals import fingerprint
 
 
 def validate_schema(schema,depth=0):
-    if depth>6 or not isinstance(schema,dict) or schema.get('type') not in {'object','array','string','integer','number','boolean','null'}:
-        raise ValueError('Schema MCP fora do subconjunto suportado.')
-    allowed={'type','description','properties','required','additionalProperties','items','maxItems','enum','minLength','maxLength','minimum','maximum'}
+    if depth>6 or not isinstance(schema,dict):raise ValueError('Schema MCP fora do subconjunto suportado.')
+    allowed={'type','description','properties','required','additionalProperties','items','maxItems','enum','minLength','maxLength','minimum','maximum','title','default','anyOf'}
     if set(schema)-allowed:raise ValueError('Schema MCP contém restrição não suportada.')
+    if 'default' in schema and len(json.dumps(schema['default'],allow_nan=False))>2000:raise ValueError('Default MCP grande demais.')
+    if 'anyOf' in schema:
+        if not isinstance(schema['anyOf'],list) or not 1<=len(schema['anyOf'])<=4:raise ValueError('anyOf MCP inválido.')
+        for child in schema['anyOf']:validate_schema(child,depth+1)
+        if 'type' not in schema:return
+    if schema.get('type') not in {'object','array','string','integer','number','boolean','null'}:
+        raise ValueError('Schema MCP fora do subconjunto suportado.')
     for key in ('minLength','maxLength','maxItems'):
         if key in schema and (type(schema[key]) is not int or not 0<=schema[key]<=16000):raise ValueError('Limite de schema MCP inválido.')
     for key in ('minimum','maximum'):
@@ -36,12 +42,37 @@ def validate_schema(schema,depth=0):
     if schema['type']=='array':validate_schema(schema.get('items'),depth+1)
 
 
+REQUIRED={'id','command','args','pinned_files','tools'}
+EFFECTS={'read','write','confirm'}
+PRE_CALL='Ação MCP não iniciada: '  # erro antes de tools/call: nada aconteceu no servidor
+REPO=Path(__file__).resolve().parents[2]
+
+
+def validate_secrets_path(name):
+    if not isinstance(name,str) or not Path(name).is_absolute() or Path(name).suffix.lower()!='.json':raise ValueError('Arquivo de segredos MCP precisa ser um .json com caminho absoluto.')
+    if Path(name).resolve().is_relative_to(REPO):raise ValueError('Arquivo de segredos MCP não pode ficar dentro do repositório.')
+
+
+def read_secrets(name):
+    """Lê {NOME: valor} sem nunca citar valores em erros."""
+    problem=ValueError('Arquivo de segredos MCP ausente ou inválido.')
+    try:
+        path=Path(name)
+        if not path.is_file() or path.stat().st_size>64000:raise problem
+        data=json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError):raise problem from None
+    if not isinstance(data,dict) or len(data)>10 or any(not isinstance(key,str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',key)
+            or not isinstance(value,str) or len(value)>4000 for key,value in data.items()):raise problem
+    return data
+
+
 def validate_registry(rows):
     if not isinstance(rows,list) or len(rows)>4:raise ValueError('Cadastre no máximo quatro servidores MCP.')
     if len(json.dumps(rows,allow_nan=False).encode('utf-8'))>128000:raise ValueError('Cadastro MCP acima do limite.')
     result=[];identifiers=set()
     for row in rows:
-        if not isinstance(row,dict) or set(row)!={'id','command','args','pinned_files','tools'}:raise ValueError('Cadastro MCP precisa de id, command, args, pinned_files e tools.')
+        if not isinstance(row,dict) or not REQUIRED<=set(row)<=REQUIRED|{'secrets_file'}:raise ValueError('Cadastro MCP precisa de id, command, args, pinned_files e tools.')
+        if 'secrets_file' in row:validate_secrets_path(row['secrets_file'])
         if not isinstance(row['id'],str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,11}',row['id']) or row['id'] in identifiers:raise ValueError('ID MCP inválido ou duplicado.')
         identifiers.add(row['id'])
         if not isinstance(row['command'],str):raise ValueError('Executável MCP inválido.')
@@ -57,10 +88,10 @@ def validate_registry(rows):
             if not row['args'] or not Path(row['args'][0]).is_absolute() or Path(row['args'][0]).suffix.lower() not in {'.py','.js','.mjs'} or os.path.normcase(row['args'][0]) not in pinned:
                 raise ValueError('Interpretador MCP exige arquivo de servidor absoluto e fixado; código inline não é aceito.')
         tools=row['tools']
-        if not isinstance(tools,list) or not 1<=len(tools)<=10:raise ValueError('Cadastre de uma a dez ferramentas de leitura por servidor.')
+        if not isinstance(tools,list) or not 1<=len(tools)<=10:raise ValueError('Cadastre de uma a dez ferramentas por servidor.')
         names=set()
         for tool in tools:
-            if not isinstance(tool,dict) or set(tool)!={'name','description','inputSchema','effect'} or tool['effect']!='read':raise ValueError('Esta versão MCP aceita somente ferramentas revisadas de leitura.')
+            if not isinstance(tool,dict) or set(tool)!={'name','description','inputSchema','effect'} or tool['effect'] not in EFFECTS:raise ValueError('Nível de ferramenta MCP inválido (use read, write ou confirm).')
             if not isinstance(tool['name'],str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}',tool['name']) or tool['name'] in names:raise ValueError('Nome de ferramenta MCP inválido ou duplicado.')
             names.add(tool['name'])
             if not isinstance(tool['description'],str) or not 1<=len(tool['description'])<=500:raise ValueError('Descreva a ferramenta MCP revisada.')
@@ -68,6 +99,13 @@ def validate_registry(rows):
             if tool['inputSchema']['type']!='object':raise ValueError('Ferramenta MCP exige argumentos objeto.')
         result.append(deepcopy(row))
     return result
+
+
+LEVELS={'read':'leitura','write':'ação livre','confirm':'com confirmação'}
+
+
+def review_text(rows):
+    return '\n'.join(row['id']+' · '+tool['name']+' — '+LEVELS[tool['effect']] for row in rows for tool in row['tools'])
 
 
 def verify_pins(config):
@@ -108,6 +146,7 @@ class MCPSession:
         if self.process is not None and self.process.poll() is None:return
         verify_pins(self.config)
         env={key:value for key,value in os.environ.items() if key.upper() in {'PATH','SYSTEMROOT','WINDIR','TEMP','TMP','LOCALAPPDATA','APPDATA','USERPROFILE'}}
+        if 'secrets_file' in self.config:env.update(read_secrets(self.config['secrets_file']))
         self.messages=queue.Queue(maxsize=64)
         self.process=subprocess.Popen([self.config['command'],*self.config['args']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,text=True,encoding='utf-8',env=env,cwd=str(Path(self.config['command']).parent),creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
@@ -130,10 +169,11 @@ class MCPSession:
 
     def dispatch(self,operation,args):
         if operation!='call':raise ValueError('Operação MCP não registrada.')
-        tool=next((row for row in self.config['tools'] if row['name']==args.get('name')),None)
-        if tool is None:raise ValueError('Ferramenta MCP fora do cadastro.')
-        validate(args.get('arguments'),tool['inputSchema'])
+        sent=False
         try:
+            tool=next((row for row in self.config['tools'] if row['name']==args.get('name')),None)
+            if tool is None:raise ValueError('Ferramenta MCP fora do cadastro.')
+            validate(args.get('arguments'),tool['inputSchema'])
             verify_pins(self.config)
             self._start();found={};cursor=None
             for _ in range(4):
@@ -144,14 +184,17 @@ class MCPSession:
                 if not cursor:break
             actual=found.get(tool['name'])
             if actual is None or fingerprint(actual.get('inputSchema'))!=fingerprint(tool['inputSchema']):raise ValueError('Schema MCP mudou; revise novamente o cadastro.')
+            sent=True
             result=self._request('tools/call',{'name':tool['name'],'arguments':args['arguments']})
             if result.get('isError') is True:raise OSError('A ferramenta MCP informou falha; resultado não confirmado.')
             if not isinstance(result.get('content'),list) or any(not isinstance(item,dict) or item.get('type')!='text' or not isinstance(item.get('text'),str) for item in result['content']):
                 raise ValueError('Somente conteúdo textual MCP é suportado nesta entrega.')
-            if len(json.dumps(result,ensure_ascii=False).encode('utf-8'))>8000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
-            return result
-        except Exception:
-            self.close();raise
+            if len(json.dumps(result.get('content'),ensure_ascii=False).encode('utf-8'))>15000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
+            return {"content":result["content"]}
+        except Exception as error:
+            self.close()
+            if not sent:raise ValueError(PRE_CALL+str(error)) from None
+            raise
 
     def close(self):
         process,self.process=self.process,None
