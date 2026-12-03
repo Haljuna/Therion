@@ -155,6 +155,9 @@ class AgentPanel(QDialog):
         temporary.setChecked(host._agent_temporary)
         temporary.toggled.connect(lambda value:setattr(host, '_agent_temporary', value))
         layout.addWidget(temporary)
+        mcp_row=QHBoxLayout();layout.addLayout(mcp_row)
+        mcp_row.addWidget(self.checks['mcp_enabled']);self.mcp_label();mcp_row.addStretch()
+        self.mcp_import_button=link('Importar cadastro',self.import_mcp,mcp_row)
         footer=QHBoxLayout();layout.addLayout(footer)
         link('Aplicativos',self.discover_windows,footer);link('Procedimentos',self.show_procedures,footer)
         footer.addStretch()
@@ -316,8 +319,11 @@ class AgentPanel(QDialog):
             question=QMessageBox(self);question.setWindowTitle('Revisar cadastro MCP');question.setTextFormat(Qt.PlainText)
             question.setText('Cadastrar '+str(len(rows))+' servidor(es)? Ferramentas e níveis:\n'+review_text(rows)+'\n\nConfira executáveis, argumentos e hashes em Detalhes. Ação livre roda direto; com confirmação espera sua aprovação. O cadastro não inicia processos. A ativação e o salvamento são separados.')
             question.setDetailedText(json.dumps(rows,ensure_ascii=False,indent=2));question.setStandardButtons(QMessageBox.Yes|QMessageBox.No);question.setDefaultButton(QMessageBox.No)
-            if question.exec()==QMessageBox.Yes:self.mcp_servers=rows
+            if question.exec()==QMessageBox.Yes:self.mcp_servers=rows;self.mcp_label()
         except (OSError,ValueError,TypeError,KeyError) as error:QMessageBox.information(self,'Cadastro MCP',str(error))
+
+    def mcp_label(self):
+        self.checks['mcp_enabled'].setText('Servidores MCP ('+str(len(self.mcp_servers))+' cadastrados)')
 
     def scope_text(self):
         read=', '.join(self.scopes['document_read_roots']) or 'nenhuma pasta'
