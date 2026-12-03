@@ -1567,7 +1567,7 @@ class Dashboard(QWidget):
         for card in ('system_card','diagnostic_card'):
             if hasattr(self,card):getattr(self,card).set_health(shown)
         for key,(dot,title) in self.health_dots.items():
-            level=health['levels'][key]
+            level=health['levels'].get(key,'hidden')   # ponto sem leitura (ex. wake) fica escondido
             dot.setVisible(level!='hidden')
             if level=='hidden':continue
             # Em janelas estreitas ficam só os pontos; o nome segue no tooltip.
