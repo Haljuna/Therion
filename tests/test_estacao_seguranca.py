@@ -72,6 +72,11 @@ class TestSeguranca(unittest.TestCase):
         self.assertIn('Expires=', v)
         self.assertIn('HttpOnly', v)
 
+    def test_cookie_nao_vai_em_pedido_de_outro_site(self):
+        # Página maliciosa aberta no navegador do tablet não consegue disparar /acao/ (CSRF).
+        cabecalho = seguranca.cabecalho_set_cookie('abc')
+        self.assertIn('HttpOnly', cabecalho)
+        self.assertIn('SameSite=Strict', cabecalho)
 
 if __name__ == '__main__':
     unittest.main()

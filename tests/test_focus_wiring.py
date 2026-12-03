@@ -1,4 +1,5 @@
 """Ligação do modo foco no orchestrator e no host do agente."""
+import re
 import time
 from datetime import datetime
 from unittest.mock import MagicMock
@@ -28,7 +29,7 @@ def orch(tmp_path, monkeypatch):
 
 def test_start_returns_focus_ui_action_with_payload(orch):
     result = orch.process_command('foco 30 minutos')
-    assert result.status == 'success' and result.message.startswith('Foco de 30 minutos, até as ')
+    assert result.status == 'success' and re.match(r'Foco de 30 minutos, até (a 1h|as )', result.message)  # foco usa o relógio real: de madrugada é "até a 1h06"
     assert result.ui_action == 'focus'
     assert result.ui_payload['phase'] == 'focus' and result.ui_payload['minutes'] == 30 and result.ui_payload['ended'] is False
     assert orch.focus_store.state().phase == 'focus'
