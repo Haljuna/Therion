@@ -202,3 +202,26 @@ def test_spoken_text_follows_what_is_being_said(service):
     service.stop()
     assert service.spoken_text == ''
     service.release()
+
+
+def test_playing_text_is_only_the_current_and_previous_part(service):
+    from therion.voice.speech_output import _part_text
+    from therion.voice.kokoro_worker import chunk_speech
+    text = 'Primeira frase bem longa sobre o assunto do dia de hoje. ' * 8 + 'Aqui é o Therion no fim.'
+    parts = [part.strip() for part in chunk_speech(text)]
+    assert len(parts) >= 3
+    assert _part_text({'text': text}, 0) == text
+    folder = Path(tempfile.mkdtemp(prefix='therion-tts-test-'))
+    service.folder = folder
+    service._pending = {'output': str(folder/'speech.wav'), 'id': service.generation, 'text': text, 'stream': True}
+    service._busy = True
+    for index in range(len(parts)):
+        name = 'speech.wav' if index == 0 else f'speech-{index}.wav'
+        (folder/name).write_bytes(b'x')
+        service._message({'event': 'audio', 'id': service.generation, 'part': index, 'last': index == len(parts)-1})
+    assert service.playing_text == parts[0]
+    service._playing = True; service._playing_changed()
+    assert service.playing_text == parts[0] + ' ' + parts[1]
+    assert 'Therion' not in service.playing_text   # o nome no fim da resposta não bloqueia a parada no começo
+    service.stop()
+    assert service.playing_text == ''

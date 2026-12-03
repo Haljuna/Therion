@@ -233,3 +233,13 @@ def test_a_mark_taken_later_hands_over_only_the_audio_from_there(tmp_path):
     threading.Event().wait(0.3); listener.stop()
     mark = listener.mark()   # 23/11: no barge-in a captura começa quando a fala parou, não no disparo
     assert listener.since(mark).size == 0 and mark - listener.wake_mark == 6 * 1280
+
+
+def test_while_speaking_a_lower_threshold_counts_and_the_peak_is_kept():
+    clock = Clock(); gate = WakeGate(0.7, 2.0, clock, speaking_threshold=0.6)
+    assert gate.feed(.65) is False
+    gate.set_speaking(True)
+    assert gate.feed(.4) is False and gate.feed(.65) is True
+    assert gate.set_speaking(False) == .65
+    clock.now = 5; assert gate.feed(.65) is False
+    assert WakeGate(0.5, speaking_threshold=0.9).speaking_threshold == 0.5

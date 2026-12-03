@@ -783,3 +783,26 @@ def test_game_mode_ends_the_conversation_after_the_answer_but_keeps_the_name(app
     window._conversation_playback_finished()
     assert not window._conversation_mode and window._wake_state() == 'on'
     close(app, window)
+
+
+def test_speaking_threshold_is_validated_and_reaches_the_listener(app, tmp_path, monkeypatch):
+    assert _validate_config({})['wake']['speaking_threshold'] == 0.6
+    assert _validate_config({'wake': {'speaking_threshold': 0.5}})['wake']['speaking_threshold'] == 0.5
+    for wrong in (0.9, 0.01, 'baixo', True):
+        assert _validate_config({'wake': {'speaking_threshold': wrong}})['wake']['speaking_threshold'] == 0.6
+    window, pipeline = make_window(tmp_path, monkeypatch, extra={'wake': {'speaking_threshold': 0.55}})
+    assert FakeListener.last.kwargs['speaking_threshold'] == 0.55
+    close(app, window)
+
+
+def test_only_the_part_being_played_blocks_the_name(app, tmp_path, monkeypatch):
+    window, pipeline = make_window(tmp_path, monkeypatch)
+    speech = window._speech_output
+    speech.state = 'playing'
+    speech.spoken_text = 'Resposta longa. No fim, aqui é o Therion.'
+    speech.playing_text = 'Resposta longa.'
+    speech.stop.side_effect = lambda: setattr(speech, 'state', 'idle')
+    window._on_wake(np.ones(800, np.float32), .8)
+    speech.stop.assert_called()
+    assert pipeline.starts
+    close(app, window)

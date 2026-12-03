@@ -82,3 +82,15 @@ def test_procedure_verification_example_cannot_be_cited_as_query_evidence():
         AgentDecision('final','O resultado é report:aurora, conforme procedure:reviewed.'))
     result=asyncio.run(AgentRuntime(provider,registry).run('Execute o procedimento e consulte o relatório.',session_id='fixture'))
     assert result.status=='partial' and 'fonte que não foi confirmada' in result.message
+
+
+def test_loose_words_need_half_of_the_search_and_no_cofre_is_not_searched(tmp_path):
+    from therion.context.second_brain import SecondBrainReader
+    from therion.core.intent import search_term
+    assert search_term('receita de bolo de cenoura no cofre') == 'receita de bolo de cenoura'
+    assert 'cofre' not in search_term('no cofre bolo de cenoura')
+    (tmp_path/'Receita de bolo.md').write_text('# Bolo\nCenoura, farinha e ovos.',encoding='utf-8')
+    (tmp_path/'Receita de suco.md').write_text('# Suco\nLaranja.',encoding='utf-8')
+    reader=SecondBrainReader(str(tmp_path),[str(tmp_path)])
+    rows=reader.search_notes('receita bolo cenoura chocolate',normalize_accents=True,constrained=True)
+    assert [row.path.rsplit('/',1)[-1].rsplit(chr(92),1)[-1] for row in rows]==['Receita de bolo.md']

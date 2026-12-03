@@ -2576,8 +2576,10 @@ class MainWindow(QMainWindow):
             self._wake_wired = True
             self._wake_heard.connect(self._on_wake)
             self._wake_problem.connect(self._on_wake_problem)
-        threshold = (self._config.get('wake') or {}).get('threshold', 0.7)
-        listener = WakeListener(path, self._emit_wake, threshold=threshold, on_problem=self._emit_wake_problem)
+        wake = self._config.get('wake') or {}
+        threshold = wake.get('threshold', 0.7)
+        listener = WakeListener(path, self._emit_wake, threshold=threshold, on_problem=self._emit_wake_problem,
+                                speaking_threshold=wake.get('speaking_threshold'))
         if not listener.start():
             return False
         self._wake = listener
@@ -2689,7 +2691,10 @@ class MainWindow(QMainWindow):
         if self._wake_turn is not None or (pipeline is not None and pipeline.state != VoicePipeline.STATE_IDLE):
             return 'turno de voz aberto'
         speech = self._speech_output
-        spoken = getattr(speech, 'spoken_text', None)
+        # 03/12 ao vivo: com a resposta inteira, ler "10 - Projetos/Therion/..." bloqueava o "Therion, para"
+        # durante toda a fala. Vale só o trecho que está tocando (e o anterior), quando a voz informa.
+        playing = getattr(speech, 'playing_text', None)
+        spoken = playing if isinstance(playing, str) and playing else getattr(speech, 'spoken_text', None)
         spoken = spoken if isinstance(spoken, str) else self._speech_text
         if (speech is not None and speech.state not in {'idle', 'warming'}
                 and 'therion' in (spoken or '').casefold()):
@@ -2840,6 +2845,13 @@ class MainWindow(QMainWindow):
             # Com o turno do nome pendente, reaquecer a voz (parada pelo nome) não trava a captura.
             cycle.playback(state in {'synthesizing','playing'}
                            or (state == 'warming' and getattr(self, '_wake_turn', None) is None))
+        gate = getattr(getattr(self, '_wake', None), 'gate', None)
+        if gate is not None and hasattr(gate, 'set_speaking'):
+            peak = gate.set_speaking(state in {'playing', 'synthesizing'})
+            if peak >= 0.3:   # dado para calibrar wake.speaking_threshold: quão alto o nome chegou durante a fala
+                log = getattr(self, '_conversation_log', None)
+                if isinstance(log, ConversationLog):
+                    log.event(f'durante a fala, maior nota do nome: {peak:.2f} (limite {gate.speaking_threshold:.2f})')
         self._stop_speech_button.setEnabled(state != 'idle')
         self._listen_button.setText('Gerando voz…' if state in {'synthesizing', 'warming'} else 'Ouvir')
         self._listen_button.setEnabled(state == 'idle' and bool(self._speech_text) and not self._processing and self._pending_plan is None and not self._conversation_mode)

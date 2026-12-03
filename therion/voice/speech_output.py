@@ -12,6 +12,19 @@ from PySide6.QtMultimedia import QSoundEffect
 from PySide6.QtCore import QProcess as NativeQProcess
 
 
+def _part_text(request, index):
+    """Texto do trecho `index`, fatiado como os workers fatiam (chunk_speech). Sem saber: o texto todo."""
+    text = (request or {}).get('text') or ''
+    if not (request or {}).get('stream'):
+        return text
+    try:
+        from .kokoro_worker import chunk_speech
+        parts = chunk_speech(text)
+    except Exception:
+        return text   # na dúvida, o texto todo: a janela continua ignorando o nome dito por ele
+    return parts[index].strip() if 0 <= index < len(parts) else text
+
+
 class SpeechOutput(QObject):
     changed = Signal(str)
     failed = Signal(str)
@@ -59,6 +72,10 @@ class SpeechOutput(QObject):
         self.keep_warm = False
         self.level = 0.0
         self.spoken_text = ''   # o que está sendo falado agora (a janela ignora o próprio nome nele)
+        # Trecho que está tocando + o anterior (o detector avisa ~300 ms depois do nome). Vazio entre trechos.
+        self.playing_text = ''
+        self._last_part = ''
+        self._audio_texts = {}
         self._meter_enabled = False
         self._envelope = ()
         self._envelope_started = None
@@ -318,6 +335,7 @@ class SpeechOutput(QObject):
         index = message.get('part', 0)
         if index != self._next_part:
             return
+        request = self._pending
         base = Path(self._pending['output'])
         output = base if index==0 else base.with_name(f'{base.stem}-{index}{base.suffix}')
         if message.get('event') != 'audio' or not output.is_file():
@@ -334,6 +352,7 @@ class SpeechOutput(QObject):
             self._busy = False
             self._pending = None
         self._audio_queue.append(output)
+        self._audio_texts[output] = _part_text(request, index)
         duration = message.get('audio_seconds')
         self._audio_seconds[output] = (float(duration) if type(duration) in (int, float)
             and math.isfinite(duration) and 0 < duration <= 120 else 120.0)
@@ -345,6 +364,9 @@ class SpeechOutput(QObject):
         if not self._audio_queue or self._hold_audio:
             return
         self._active_audio = self._audio_queue.pop(0)
+        current = self._audio_texts.pop(self._active_audio, '')
+        self.playing_text = (self._last_part + ' ' + current).strip() if current else ''
+        self._last_part = current
         self._reset_level()
         self._analyze_envelope(self._active_audio)
         self._playback_seconds = self._audio_seconds.pop(self._active_audio, 120.0)
@@ -399,6 +421,8 @@ class SpeechOutput(QObject):
         self._playing = False
         self._audio_queue.clear()
         self._audio_seconds.clear()
+        self._audio_texts.clear()
+        self.playing_text = self._last_part = ''
         self._active_audio = None
         self.sound.stop()
         self.sound.setSource(QUrl())
