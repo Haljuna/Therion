@@ -1,0 +1,62 @@
+"""Pedidos de clima e música anunciam as ferramentas MCP ao modelo pequeno."""
+import pytest
+from therion.integrations.mcp_tools import mcp_topic_tools
+
+NAMES={'mcp_clima_get_current_weather','mcp_clima_get_weather_byDateTimeRange','mcp_clima_get_air_quality',
+    'mcp_spotify_get_playback_state','mcp_spotify_search_music','mcp_spotify_list_devices','mcp_spotify_list_playlists',
+    'mcp_spotify_get_queue','mcp_spotify_control_playback','mcp_spotify_add_to_queue','mcp_spotify_transfer_playback',
+    'mcp_spotify_create_playlist','mcp_spotify_add_tracks_to_playlist','search_notes','calendar_day'}
+WEATHER={n for n in NAMES if n.startswith('mcp_clima')}
+MUSIC={n for n in NAMES if n.startswith('mcp_spotify')}
+
+
+@pytest.mark.parametrize('phrase',['Vai chover hoje?','Vai chover?','Como está o clima em São João del-Rei?','Qual a temperatura agora?'])
+def test_weather_phrases_bring_weather_tools(phrase):
+    assert mcp_topic_tools(phrase,NAMES)==WEATHER
+
+
+@pytest.mark.parametrize('phrase',['O que está tocando?','Quais aparelhos do Spotify estão disponíveis?','Pauza a música',
+    'Continua a música.','Próxima música','Volume 30','Cria uma playlist chamada teste','Coloca Coldplay na fila'])
+def test_music_phrases_bring_music_tools(phrase):
+    assert mcp_topic_tools(phrase,NAMES)==MUSIC
+
+
+@pytest.mark.parametrize('phrase',['Que horas são?','Abre o Discord','Quanto tempo falta para a prova?','Lista meus e-mails'])
+def test_other_phrases_bring_nothing(phrase):
+    assert mcp_topic_tools(phrase,NAMES)==set()
+
+
+@pytest.fixture
+def host(tmp_path,monkeypatch):
+    from therion.agent.contracts import ToolSpec,ToolResult
+    from therion.agent.registry import object_schema
+    from therion.core.ai_core import AICore
+    from therion.core.ai_provider_ollama import OllamaProvider
+    from therion.core.orchestrator import Orchestrator
+    servers=[{'id':'clima','tools':[{'name':'get_current_weather'}]},
+             {'id':'spotify','tools':[{'name':'control_playback'},{'name':'create_playlist'}]}]
+    def fake_register(registry,host):
+        async def handler(arguments,token):return ToolResult('success',data={})
+        for row in servers:
+            for tool in row['tools']:
+                registry.register(ToolSpec('mcp_'+row['id']+'_'+tool['name'],'fixture',object_schema(),handler,authorize=lambda args:True))
+    monkeypatch.setattr('therion.integrations.mcp_tools.register_mcp_tools',fake_register)
+    seen=[]
+    async def decide(self,rows,schemas,budget,*args,**kwargs):
+        from therion.agent import AgentDecision
+        seen.append({row['function']['name'] if 'function' in row else row['name'] for row in schemas})
+        return AgentDecision('final','ok')
+    monkeypatch.setattr('therion.agent.ollama.OllamaAgentProvider.decide',decide)
+    instance=Orchestrator(simulate=True,vault_root=str(tmp_path/'vault'),log_dir=str(tmp_path/'logs'),
+        ai_core=AICore(OllamaProvider(),[]),agent_config={'enabled':True,'mcp_enabled':True,'mcp_servers':servers},agent_state_root=tmp_path/'agent')
+    instance._agent_config.update(mcp_enabled=True,mcp_servers=servers)  # cadastro fictício não passa na validação real
+    yield instance,seen
+    instance.close()
+
+
+@pytest.mark.parametrize('phrase,tool',[('Vai chover hoje?','mcp_clima_get_current_weather'),
+    ('Pauza a música','mcp_spotify_control_playback'),('Cria uma playlist chamada teste','mcp_spotify_create_playlist')])
+def test_model_receives_mcp_tool_for_topic(host,phrase,tool):
+    instance,seen=host
+    instance.process_command(phrase)
+    assert seen and tool in seen[0]

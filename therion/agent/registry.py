@@ -99,6 +99,9 @@ class ToolRegistry:
             raise AgentError('Registro duplicado ou efeito inválido.')
         self._tools[spec.name] = spec
 
+    def names(self):
+        return set(self._tools)
+
     def schemas(self):
         return [spec.schema() for spec in self._tools.values() if self._available(spec)
                 and (self.advertised is None or spec.name in self.advertised)]

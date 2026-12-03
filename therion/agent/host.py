@@ -417,6 +417,9 @@ class AgentSupport:
             # Ativar o runtime não pode ocultá-los nem conceder leitura nova.
             return None
         legacy_intent=self._voice_opening_review(syntax.command,self.intent_recognizer.parse(syntax.command))
+        from therion.integrations.mcp_tools import mcp_topic,mcp_topic_tools
+        if legacy_intent is not None and legacy_intent.action=='criar evento calendário' and config.get('mcp_enabled') is True and mcp_topic(syntax.command):
+            legacy_intent=None  # "cria uma playlist" não é compromisso da agenda.
         if self._calendar_followup_request(syntax.command) is not None:
             return None
         self._calendar_query_context = None
@@ -566,7 +569,7 @@ class AgentSupport:
                                   {'gmail_profile','gmail_prepare_draft'} if direct_draft else
                                   {'gmail_search','gmail_message_headers','gmail_thread'} if direct_gmail else
                                   {'search_notes','read_source'} if grounded_kind else
-                                  {'web_search','web_read_source'} if web_topic_followup else initial_tools(syntax.command))
+                                  {'web_search','web_read_source'} if web_topic_followup else initial_tools(syntax.command)|mcp_topic_tools(syntax.command,registry.names()))
         pending = []
 
         async def existing_action(arguments, token):

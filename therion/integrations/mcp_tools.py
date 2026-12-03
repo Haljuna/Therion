@@ -1,11 +1,30 @@
 """Publica as ferramentas MCP do cadastro revisado: leitura, ação livre (write) e ação com confirmação (confirm)."""
 import json
+import re
 
 from therion.agent.contracts import Cancelled,ToolSpec,ToolResult
 from therion.agent.execution import cooperative_call
 from therion.agent.proposals import fingerprint
 from .mcp import PRE_CALL,read_secrets,validate_registry,verify_pins
 from .rpc import OwnedWorker
+
+
+# O modelo pequeno não abre o catálogo: pedidos de clima e música já anunciam as ferramentas certas.
+TOPICS=((re.compile(r'\b(?:chov\w*|chuv\w*|clima|temperatura|previsao do tempo|graus|umidade|vento|qualidade do ar)\b'),('weather','air_quality')),
+    (re.compile(r'\b(?:musicas?|tocando|spotify|playlists?|pausa|pauza|proxima|volume|fila|faixas?|album|artista)\b'),('playback','music','devices','playlist','queue')))
+
+
+def mcp_topic(command):
+    from therion.context.language import control
+    return any(pattern.search(control(command)) for pattern,_ in TOPICS)
+
+
+def mcp_topic_tools(command,names):
+    from therion.context.language import control
+    text=control(command);found=set()
+    for pattern,keys in TOPICS:
+        if pattern.search(text):found|={name for name in names if name.startswith('mcp_') and any(key in name.casefold() for key in keys)}
+    return found
 
 
 def register_mcp_tools(registry,host):
