@@ -101,7 +101,7 @@ class AgentPanel(QDialog):
                 ('browser_enabled','Navegador controlado'), ('desktop_enabled','Aplicativos com acessibilidade'),
                 ('documents_enabled','Documentos locais'), ('web_enabled','Pesquisa pública na web, sem conta pessoal'),
                 ('learning_enabled','Propor procedimentos após tarefas'),('source_cache_enabled','Cache de trechos de documentos (experimental)'),
-                ('mcp_enabled','Servidores MCP de leitura cadastrados (experimental)')]:
+                ('mcp_enabled','Servidores MCP cadastrados (experimental)')]:
             check = QCheckBox(label)
             check.setChecked(current[key])
             self.checks[key] = check
@@ -310,11 +310,11 @@ class AgentPanel(QDialog):
         if not filename:return
         try:
             import json
-            from therion.integrations.mcp import validate_registry
+            from therion.integrations.mcp import review_text,validate_registry
             if Path(filename).stat().st_size>128000:raise ValueError('Cadastro MCP acima do limite.')
             text=Path(filename).read_text(encoding='utf-8');rows=validate_registry(json.loads(text))
             question=QMessageBox(self);question.setWindowTitle('Revisar cadastro MCP');question.setTextFormat(Qt.PlainText)
-            question.setText('Cadastrar '+str(len(rows))+' servidor(es) de leitura? Confira executáveis, argumentos, hashes e ferramentas em Detalhes. O cadastro não inicia processos. A ativação e o salvamento são separados.')
+            question.setText('Cadastrar '+str(len(rows))+' servidor(es)? Ferramentas e níveis:\n'+review_text(rows)+'\n\nConfira executáveis, argumentos e hashes em Detalhes. Ação livre roda direto; com confirmação espera sua aprovação. O cadastro não inicia processos. A ativação e o salvamento são separados.')
             question.setDetailedText(json.dumps(rows,ensure_ascii=False,indent=2));question.setStandardButtons(QMessageBox.Yes|QMessageBox.No);question.setDefaultButton(QMessageBox.No)
             if question.exec()==QMessageBox.Yes:self.mcp_servers=rows
         except (OSError,ValueError,TypeError,KeyError) as error:QMessageBox.information(self,'Cadastro MCP',str(error))

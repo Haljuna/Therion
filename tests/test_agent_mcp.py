@@ -145,3 +145,11 @@ def test_response_limit_16000(env_session):
     session=env_session({'DEMO_TOKEN':'abc123'})
     assert len(call(session,'12000')['content'][0]['text'])==12000
     with pytest.raises(ValueError,match='grande demais'):call(session,'17000')
+
+
+def test_mcp_review_lists_levels(registration):
+    from therion.integrations.mcp import review_text
+    base=registration['tools'][0]
+    registration['tools']=[dict(base,name='ler',effect='read'),dict(base,name='tocar',effect='write'),dict(base,name='criar',effect='confirm')]
+    text=review_text([registration])
+    assert 'fixture · ler — leitura' in text and 'fixture · tocar — ação livre' in text and 'fixture · criar — com confirmação' in text

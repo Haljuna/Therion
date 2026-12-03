@@ -100,6 +100,13 @@ def validate_registry(rows):
     return result
 
 
+LEVELS={'read':'leitura','write':'ação livre','confirm':'com confirmação'}
+
+
+def review_text(rows):
+    return '\n'.join(row['id']+' · '+tool['name']+' — '+LEVELS[tool['effect']] for row in rows for tool in row['tools'])
+
+
 def verify_pins(config):
     for name,expected in config['pinned_files'].items():
         from therion.memory.knowledge import safe_path
