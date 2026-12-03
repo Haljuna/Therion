@@ -5,6 +5,13 @@ from .contracts import AgentError, ToolResult,ToolSpec
 
 
 def validate(value, schema, path='arguments'):
+    if 'anyOf' in schema:
+        for option in schema['anyOf']:
+            try:validate(value,option,path)
+            except AgentError:continue
+            break
+        else:raise AgentError(f'{path}: nenhum tipo permitido corresponde.')
+        if 'type' not in schema:return
     kind = schema.get('type')
     checks = {'object': lambda: isinstance(value, dict), 'array': lambda: isinstance(value, list),
               'string': lambda: isinstance(value, str), 'integer': lambda: type(value) is int,

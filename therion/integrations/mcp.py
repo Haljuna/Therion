@@ -1,4 +1,4 @@
-"""Cliente MCP stdio de leitura, para programas cadastrados e fixados por hash.
+"""Cliente MCP stdio para programas cadastrados e fixados por hash.
 
 Implementa o subconjunto initialize/notifications/initialized/tools/list/call
 da especificação 2025-06-18. Não instala servidores, não oferece sampling,
@@ -20,10 +20,16 @@ from therion.agent.proposals import fingerprint
 
 
 def validate_schema(schema,depth=0):
-    if depth>6 or not isinstance(schema,dict) or schema.get('type') not in {'object','array','string','integer','number','boolean','null'}:
-        raise ValueError('Schema MCP fora do subconjunto suportado.')
-    allowed={'type','description','properties','required','additionalProperties','items','maxItems','enum','minLength','maxLength','minimum','maximum'}
+    if depth>6 or not isinstance(schema,dict):raise ValueError('Schema MCP fora do subconjunto suportado.')
+    allowed={'type','description','properties','required','additionalProperties','items','maxItems','enum','minLength','maxLength','minimum','maximum','title','default','anyOf'}
     if set(schema)-allowed:raise ValueError('Schema MCP contém restrição não suportada.')
+    if 'default' in schema and len(json.dumps(schema['default'],allow_nan=False))>2000:raise ValueError('Default MCP grande demais.')
+    if 'anyOf' in schema:
+        if not isinstance(schema['anyOf'],list) or not 1<=len(schema['anyOf'])<=4:raise ValueError('anyOf MCP inválido.')
+        for child in schema['anyOf']:validate_schema(child,depth+1)
+        if 'type' not in schema:return
+    if schema.get('type') not in {'object','array','string','integer','number','boolean','null'}:
+        raise ValueError('Schema MCP fora do subconjunto suportado.')
     for key in ('minLength','maxLength','maxItems'):
         if key in schema and (type(schema[key]) is not int or not 0<=schema[key]<=16000):raise ValueError('Limite de schema MCP inválido.')
     for key in ('minimum','maximum'):
@@ -36,12 +42,23 @@ def validate_schema(schema,depth=0):
     if schema['type']=='array':validate_schema(schema.get('items'),depth+1)
 
 
+REQUIRED={'id','command','args','pinned_files','tools'}
+EFFECTS={'read','write','confirm'}
+REPO=Path(__file__).resolve().parents[2]
+
+
+def validate_secrets_path(name):
+    if not isinstance(name,str) or not Path(name).is_absolute() or Path(name).suffix.lower()!='.json':raise ValueError('Arquivo de segredos MCP precisa ser um .json com caminho absoluto.')
+    if Path(name).resolve().is_relative_to(REPO):raise ValueError('Arquivo de segredos MCP não pode ficar dentro do repositório.')
+
+
 def validate_registry(rows):
     if not isinstance(rows,list) or len(rows)>4:raise ValueError('Cadastre no máximo quatro servidores MCP.')
     if len(json.dumps(rows,allow_nan=False).encode('utf-8'))>128000:raise ValueError('Cadastro MCP acima do limite.')
     result=[];identifiers=set()
     for row in rows:
-        if not isinstance(row,dict) or set(row)!={'id','command','args','pinned_files','tools'}:raise ValueError('Cadastro MCP precisa de id, command, args, pinned_files e tools.')
+        if not isinstance(row,dict) or not REQUIRED<=set(row)<=REQUIRED|{'secrets_file'}:raise ValueError('Cadastro MCP precisa de id, command, args, pinned_files e tools.')
+        if 'secrets_file' in row:validate_secrets_path(row['secrets_file'])
         if not isinstance(row['id'],str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,11}',row['id']) or row['id'] in identifiers:raise ValueError('ID MCP inválido ou duplicado.')
         identifiers.add(row['id'])
         if not isinstance(row['command'],str):raise ValueError('Executável MCP inválido.')
@@ -57,10 +74,10 @@ def validate_registry(rows):
             if not row['args'] or not Path(row['args'][0]).is_absolute() or Path(row['args'][0]).suffix.lower() not in {'.py','.js','.mjs'} or os.path.normcase(row['args'][0]) not in pinned:
                 raise ValueError('Interpretador MCP exige arquivo de servidor absoluto e fixado; código inline não é aceito.')
         tools=row['tools']
-        if not isinstance(tools,list) or not 1<=len(tools)<=10:raise ValueError('Cadastre de uma a dez ferramentas de leitura por servidor.')
+        if not isinstance(tools,list) or not 1<=len(tools)<=10:raise ValueError('Cadastre de uma a dez ferramentas por servidor.')
         names=set()
         for tool in tools:
-            if not isinstance(tool,dict) or set(tool)!={'name','description','inputSchema','effect'} or tool['effect']!='read':raise ValueError('Esta versão MCP aceita somente ferramentas revisadas de leitura.')
+            if not isinstance(tool,dict) or set(tool)!={'name','description','inputSchema','effect'} or tool['effect'] not in EFFECTS:raise ValueError('Nível de ferramenta MCP inválido (use read, write ou confirm).')
             if not isinstance(tool['name'],str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}',tool['name']) or tool['name'] in names:raise ValueError('Nome de ferramenta MCP inválido ou duplicado.')
             names.add(tool['name'])
             if not isinstance(tool['description'],str) or not 1<=len(tool['description'])<=500:raise ValueError('Descreva a ferramenta MCP revisada.')

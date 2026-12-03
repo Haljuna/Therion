@@ -60,3 +60,41 @@ def test_mcp_schema_change_is_not_trusted(registration):
 def test_mcp_registration_rejects_unsupported_execution_and_schema(registration,mutation):
     mutation(registration)
     with pytest.raises(ValueError):validate_registry([registration])
+
+
+@pytest.mark.parametrize('effect',['read','write','confirm'])
+def test_effect_levels_accepted(registration,effect):
+    registration['tools'][0]['effect']=effect
+    assert validate_registry([registration])[0]['tools'][0]['effect']==effect
+
+
+FASTMCP_SCHEMA={'type':'object','title':'x','properties':{'v':{'title':'V','default':None,
+    'anyOf':[{'type':'integer','minimum':0,'maximum':100},{'type':'null'}]}},'required':[]}
+
+
+def test_fastmcp_schema_keys_accepted(registration):
+    registration['tools'][0]['inputSchema']=FASTMCP_SCHEMA
+    validate_registry([registration])
+
+
+@pytest.mark.parametrize('size',[0,5])
+def test_anyof_limits(registration,size):
+    registration['tools'][0]['inputSchema']={'type':'object','properties':{'v':{'anyOf':[{'type':'null'}]*size}}}
+    with pytest.raises(ValueError):validate_registry([registration])
+
+
+def test_validate_anyof_arguments():
+    from therion.agent.contracts import AgentError
+    from therion.agent.registry import validate
+    validate({'v':None},FASTMCP_SCHEMA);validate({'v':50},FASTMCP_SCHEMA)
+    with pytest.raises(AgentError):validate({'v':'a'},FASTMCP_SCHEMA)
+
+
+def test_secrets_file_rules(registration,tmp_path):
+    repo=Path(__file__).resolve().parents[1]
+    for bad in ['segredos.json',str(tmp_path/'s.txt'),str(repo/'s.json')]:
+        registration['secrets_file']=bad
+        with pytest.raises(ValueError):validate_registry([registration])
+    outside=str(Path(repo.anchor)/'fora-do-repo'/'s.json')  # tmp_path fica dentro do repo
+    registration['secrets_file']=outside
+    assert validate_registry([registration])[0]['secrets_file']==outside
