@@ -77,3 +77,25 @@ def test_visual_approval_preserves_active_foreground_turn(tmp_path,monkeypatch):
         assert not host.memory.turns
     finally:
         panel.proposal_timer.stop();panel.deleteLater();parent.deleteLater();qt.processEvents();host.close()
+
+
+def test_mcp_row_is_visible_and_import_updates_count(tmp_path,monkeypatch):
+    import json
+    import therion.interface.agent_panel as module
+    qt=QApplication.instance() or QApplication([])
+    host=Orchestrator(simulate=True,vault_root=str(tmp_path),log_dir=str(tmp_path/'logs'),agent_state_root=tmp_path/'state')
+    panel=AgentPanel(host,{},lambda *args:None)
+    rows=[{'id':'clima'},{'id':'spotify'}]
+    path=tmp_path/'cadastro.json';path.write_text(json.dumps(rows),encoding='utf-8')
+    monkeypatch.setattr(module.QFileDialog,'getOpenFileName',lambda *args:(str(path),''))
+    monkeypatch.setattr('therion.integrations.mcp.validate_registry',lambda value:value)
+    monkeypatch.setattr('therion.integrations.mcp.review_text',lambda value:'')
+    monkeypatch.setattr(module.QMessageBox,'exec',lambda _:module.QMessageBox.Yes)
+    try:
+        panel.show();qt.processEvents()
+        check=panel.checks['mcp_enabled']
+        assert check.isVisible() and '0 cadastrados' in check.text()
+        assert panel.mcp_import_button.isVisible()
+        panel.mcp_import_button.click()
+        assert panel.mcp_servers==rows and '2 cadastrados' in check.text()
+    finally:panel.close();host.close();qt.processEvents()
