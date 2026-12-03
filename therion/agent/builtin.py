@@ -128,7 +128,7 @@ def build_read_registry(host, *, scope=None):
 
     search_schema=object_schema(query=TEXT)
     search_schema['properties']['max_results']={'type':'integer','minimum':1,'maximum':5,'default':5}
-    registry.register(ToolSpec('search_notes', 'Busca lexical de notas autorizadas; use assunto/nome do projeto em termos curtos. Resultados são trechos: para ler a nota original, chame read_source. Se vazio, reformule a busca sem ampliar acesso.', search_schema, search, authorize=allowed,verify=verified))
+    registry.register(ToolSpec('search_notes', 'Busca notas autorizadas por palavra e por sentido; use assunto/nome do projeto em termos curtos. A busca não vê a conversa: troque "isso", "ele", "a outra" pelo assunto dito antes. Resultados são trechos: para ler a nota original, chame read_source. Se vazio, reformule a busca sem ampliar acesso.', search_schema, search, authorize=allowed,verify=verified))
     def source_schema():
         schema=object_schema(source_id=dict(type='string',enum=list(selected)))
         schema['properties'].update(offset={'type':'integer','minimum':0,'maximum':1000000,'default':0},limit={'type':'integer','minimum':128,'maximum':8000,'default':8000})

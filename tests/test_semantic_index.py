@@ -53,7 +53,8 @@ def test_refresh_is_incremental_and_skips_tool_folders(vault, tmp_path):
     assert index.refresh() == 1
     (vault / '90 - Sistema da IA' / 'Loja.md').unlink()
     index.refresh()
-    assert [p for p, _, _ in index.query('ouro loja')] == ['01 - Pessoal/Segredo.md', '90 - Sistema da IA/Motor.md']
+    # Motor não tem nada de ouro/loja: abaixo da nota mínima e sem as palavras, fica de fora.
+    assert [p for p, _, _ in index.query('ouro loja')] == ['01 - Pessoal/Segredo.md']
 
 
 def test_query_ranks_by_meaning(vault, tmp_path):
@@ -118,3 +119,36 @@ def test_unload_all_frees_every_loaded_model():
     finally:
         server.shutdown()
     assert done == unloaded == ['qwen3:4b', 'qwen3-embedding:0.6b']
+
+
+def test_chunks_follow_sections_and_carry_heading():
+    text = '---\ntipo: x\n---\n# Nota\nintro\n\n## Prova\ndia 10\n\n## Trabalho\nentrega'
+    assert semantic_index.chunks(text, 'Nota') == [
+        'Nota\n# Nota\nintro', 'Nota > Prova\n## Prova\ndia 10', 'Nota > Trabalho\n## Trabalho\nentrega']
+
+
+def test_query_drops_weak_meaning_but_keeps_rare_word_match(tmp_path):
+    root = tmp_path / 'v'
+    root.mkdir()
+    (root / 'Ouro.md').write_text('# Ouro\nouro ouro loja', encoding='utf-8')
+    (root / 'Placa.md').write_text('# Placa\nA placa XJ-42 queimou no circuito.', encoding='utf-8')
+    (root / 'Nada.md').write_text('# Nada\ntexto qualquer', encoding='utf-8')
+    # Pergunta oposta a todas as notas no vetor: o que aparecer veio só do BM25.
+    embed = lambda texts: [[-1.0, -1.0] if t.startswith('Instruct:') else [1.0, 0.5] for t in texts]
+    index = SemanticIndex(str(root), str(tmp_path / 'i.sqlite'), embed=embed)
+    index.refresh()
+    assert [p for p, _, _ in index.query('xj 42')] == ['Placa.md']
+    assert index.query('flip') == []   # nenhuma nota fala disso: nada inventado
+
+
+def test_new_chunk_version_reindexes_everything(vault, tmp_path, monkeypatch):
+    assert make(vault, tmp_path).refresh() == 3
+    monkeypatch.setattr(semantic_index, 'CHUNK_VERSION', 'teste')
+    assert make(vault, tmp_path).refresh() == 3
+    assert make(vault, tmp_path).refresh() == 0
+
+
+def test_bm25_prefers_rare_word():
+    docs = [['loja', 'ouro'], ['loja', 'motor'], ['loja', 'loja', 'loja']]
+    scores = semantic_index.bm25(['loja', 'ouro'], docs)
+    assert scores.index(max(scores)) == 0

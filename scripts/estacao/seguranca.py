@@ -98,4 +98,4 @@ class Guarda:
 
 
 def cabecalho_set_cookie(token: str) -> str:
-    return f'estacao={token}; Path=/; HttpOnly; Expires=Fri, 31 Dec 2099 23:59:59 GMT'
+    return f'estacao={token}; Path=/; HttpOnly; SameSite=Strict; Expires=Fri, 31 Dec 2099 23:59:59 GMT'
