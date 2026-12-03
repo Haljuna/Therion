@@ -323,11 +323,14 @@ class SecondBrainReader:
                     title_exact = fold(self._note_title(content)).casefold() == cleaned.casefold()
                     related_match = (2 <= len(patterns) <= 8 and all(
                         pattern.search(searchable) or pattern.search(fold(relative_path)) for pattern in patterns))
-                    name_hits=0;body_hits=0
+                    name_hits=0;body_hits=0;words_hit=0
                     for pattern in lexical:
                         if cancel_check:cancel_check()
-                        name_hits+=bool(pattern.search(name));body_hits+=bool(pattern.search(searchable))
-                    lexical_match=bool(lexical and (name_hits or body_hits))
+                        in_name=bool(pattern.search(name));in_body=bool(pattern.search(searchable))
+                        name_hits+=in_name;body_hits+=in_body;words_hit+=in_name or in_body
+                    # Palavras soltas: pelo menos metade das palavras da busca (03/12: com uma só, "receita de
+                    # bolo de cenoura" trazia qualquer nota com "receita").
+                    lexical_match=bool(lexical and words_hit*2>=len(lexical))
                     if not (title_exact or content_match or filename_match or related_match or lexical_match):
                         continue
                     category=0 if title_exact else 1 if filename_match else 2 if content_match else 3 if related_match else 4

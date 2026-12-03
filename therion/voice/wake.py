@@ -21,15 +21,30 @@ SILENCE_LIMIT = 5.0    # sem nenhum bloco do microfone por tanto tempo: reabre
 class WakeGate:
     """Dispara quando a nota passa do limiar, no máximo uma vez por `refractory` segundos."""
 
-    def __init__(self, threshold=0.7, refractory=2.0, clock=time.monotonic):
+    def __init__(self, threshold=0.7, refractory=2.0, clock=time.monotonic, speaking_threshold=None):
         self.threshold = threshold
+        # Com o Therion falando, a voz do usuário chega mais fraca por baixo da dele (03/12: "Therion, para"
+        # longe do microfone não interrompia). Limite próprio nesse período; o pico ajuda a calibrar.
+        self.speaking_threshold = threshold if speaking_threshold is None else min(speaking_threshold, threshold)
+        self.speaking = False
+        self.speaking_peak = 0.0
         self.refractory = refractory
         self.muted = False
         self._clock = clock
         self._last = None
 
+    def set_speaking(self, speaking: bool) -> float:
+        """Liga/desliga o limite da fala. Ao desligar, devolve a maior nota ouvida durante ela."""
+        peak = self.speaking_peak if self.speaking and not speaking else 0.0
+        if speaking and not self.speaking:
+            self.speaking_peak = 0.0
+        self.speaking = speaking
+        return peak
+
     def feed(self, score: float) -> bool:
-        if self.muted or score < self.threshold:
+        if self.speaking:
+            self.speaking_peak = max(self.speaking_peak, score)
+        if self.muted or score < (self.speaking_threshold if self.speaking else self.threshold):
             return False
         now = self._clock()
         if self._last is not None and now - self._last < self.refractory:
@@ -99,14 +114,15 @@ class WakeListener:
 
     def __init__(self, model_path: str, on_wake: Callable[[np.ndarray, float], None], *,
                  threshold=0.7, model_factory=None, stream_factory=None,
-                 on_problem: Callable[[str], None] | None = None, retry_seconds=10.0):
+                 on_problem: Callable[[str], None] | None = None, retry_seconds=10.0,
+                 speaking_threshold=None):
         self._path = model_path
         self._on_wake = on_wake
         self._model_factory = model_factory or _default_model
         self._stream_factory = stream_factory or _default_stream
         self._on_problem = on_problem
         self._retry = retry_seconds
-        self.gate = WakeGate(threshold)
+        self.gate = WakeGate(threshold, speaking_threshold=speaking_threshold)
         self._ring = RingBuffer(3.0, RATE)
         self._ring_lock = threading.Lock()   # a captura lê o buffer da thread do Qt
         self.wake_mark = None   # ponto do disparo no buffer: o que vem depois dele é a fala após o nome

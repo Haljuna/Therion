@@ -13,8 +13,9 @@ def search_term(text):
     text = text.strip()
     if text.startswith(('"', "'", '“')):
         return text
-    text = re.sub(r'^(?:nas? notas?|no segundo c[eé]rebro)\s+', '', text, flags=re.I)
-    text = re.sub(r'\s+no segundo c[eé]rebro[.!?]*$', '', text, flags=re.I)
+    # 03/12 ao vivo: "busca no cofre receita de bolo" buscava também "cofre" e trazia notas sobre o cofre.
+    text = re.sub(r'^(?:nas? notas?|no segundo c[eé]rebro|no cofre)\s+', '', text, flags=re.I)
+    text = re.sub(r'\s+no (?:segundo c[eé]rebro|cofre)[.!?]*$', '', text, flags=re.I)
     return re.sub(r'^(?:(?:informaç[õo]es|informacoes|materiais|notas|conte[uú]dos|dados)\s+)?'
                   r'(?:sobre|a respeito de|acerca de)\s+', '', text, flags=re.I).strip()
 

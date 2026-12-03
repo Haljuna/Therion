@@ -135,6 +135,11 @@ def _validate_config(data: dict[str, Any]) -> dict[str, Any]:
             _wake_threshold_noticed = True   # uma vez por execução: o config é relido muitas vezes
             print(f'[config] wake.threshold {threshold!r} fora de 0,05-0,99; usando 0,7.')
         wake['threshold'] = 0.7
+    # wake.speaking_threshold: nota mínima enquanto o Therion fala (padrão 0,6, logo acima dos falsos de 0,54-0,62;
+    # nunca acima do limite normal). Para calibrar, o registro de conversa mostra o pico do nome em cada fala.
+    speaking = wake.get('speaking_threshold')
+    if type(speaking) not in (int, float) or not 0.05 <= speaking <= wake['threshold']:
+        wake['speaking_threshold'] = min(0.6, wake['threshold'])
     validated['wake'] = wake
 
     # focus.minutes (5-180) e focus.pause (1-60); ausente é aceito, valor inválido volta ao padrão

@@ -24,6 +24,15 @@ def speech_text(status,message):
     text=message.split('\n\nFontes consultadas:\n',1)[0].strip()
     text=re.sub(r'\s*\[gmail:[^\]\s]+\]','',text).strip()
     text=re.sub(r'^>\s?', '',text,flags=re.M).strip()
+    if text.startswith('Resultados da busca no Segundo Cérebro:'):
+        # 03/12 ao vivo: ler 5 caminhos ("10 - Projetos/Therion/...") em voz alta cansa e enche a fala do nome,
+        # o que fazia o "Therion, para" ser tomado por eco. Fala o resumo; a lista fica na tela.
+        paths=re.findall(r'^\d+\.\s+(.+?)\s+\[note:\d+\]\s*$',text,flags=re.M)
+        if paths:
+            first=paths[0].rsplit('/',1)[-1].removesuffix('.md')
+            if len(paths)==1:return f'Achei uma nota: {first}. Quer abrir?'
+            return f'Achei {len(paths)} notas. A primeira é {first}. Qual quer abrir? A lista está na tela.'
+    text=re.sub(r'\s*\[note:\d+\]','',text)
     if status=='uncertain':
         return 'Não consegui confirmar o resultado. Confira os recibos e os detalhes no painel antes de repetir a operação.'
     # Recusas parciais sem nada feito ("Não consegui…", "Não há recibo…") não são "parte do pedido".
