@@ -4,7 +4,7 @@ import json
 from therion.agent.contracts import Cancelled,ToolSpec,ToolResult
 from therion.agent.execution import cooperative_call
 from therion.agent.proposals import fingerprint
-from .mcp import validate_registry,verify_pins
+from .mcp import PRE_CALL,read_secrets,validate_registry,verify_pins
 from .rpc import OwnedWorker
 
 
@@ -21,7 +21,9 @@ def register_mcp_tools(registry,host):
         if worker is None:worker=OwnedWorker('mcp',server,max_response_chars=16000);host._agent_workers[key]=worker
         def tool(spec):
             def available():
-                try:verify_pins(server)
+                try:
+                    verify_pins(server)
+                    if 'secrets_file' in server:read_secrets(server['secrets_file'])
                 except (OSError,ValueError):return False
                 return True
             def verified(args,result):
@@ -32,7 +34,10 @@ def register_mcp_tools(registry,host):
             def evidence(data):
                 return ({'id':'mcp:'+server['id']+':'+spec['name'],'source':'Servidor MCP cadastrado: '+server['id'],
                     'version':fingerprint(data),'registration':digest},)
-            def uncertain():
+            def failed(error):
+                text=str(error)
+                if text.startswith(PRE_CALL):
+                    return ToolResult('unavailable',message=server['id']+' indisponível; nada foi feito. '+text[len(PRE_CALL):],side_effect_state='none')
                 return ToolResult('uncertain',message='Não confirmei a ação no '+server['id']+'. Confira antes de repetir.',side_effect_state='uncertain')
             async def read(arguments,token):
                 data=await cooperative_call(worker.call,'call',{'name':spec['name'],'arguments':arguments},token,token=token)
@@ -42,13 +47,13 @@ def register_mcp_tools(registry,host):
             async def write(arguments,token):
                 try:data=await cooperative_call(worker.call,'call',{'name':spec['name'],'arguments':arguments},token,token=token)
                 except Cancelled:raise
-                except Exception:return uncertain()
+                except Exception as error:return failed(error)
                 return ToolResult('success',data=data,evidence=evidence(data),side_effect_state='verified')
             async def confirm(arguments,token):
                 def execute(frozen,cancel):
                     try:data=worker.call('call',{'name':spec['name'],'arguments':frozen},cancel)
                     except Cancelled:raise
-                    except Exception:return uncertain()
+                    except Exception as error:return failed(error)
                     return ToolResult('success',data=data,evidence=evidence(data),side_effect_state='verified')
                 preview=(server['id']+': '+spec['name']+' com '+json.dumps(arguments,ensure_ascii=False))[:500]
                 row=host._agent_proposals.prepare(name,arguments,preview,execute,lambda frozen,result,cancel:result.status=='success',

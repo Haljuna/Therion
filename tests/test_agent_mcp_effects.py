@@ -101,3 +101,20 @@ def test_confirm_blocked_if_registration_changed(setup):
     host._agent_config['mcp_servers'][0]['tools'][0]['description']='Outra'
     assert proposals.approve_visual(row.id,row.digest,CancellationToken()).status=='blocked'
     assert calls()==0
+
+
+@pytest.mark.parametrize('effect',['write','confirm'])
+def test_failure_before_call_is_unavailable(setup,effect):
+    make,calls=setup;host,registry,proposals=make(effect)
+    row=host._agent_config['mcp_servers'][0]
+    missing=str(Path(Path(row['args'][0]).anchor)/'nao-existe-therion'/'s.json')
+    host._agent_config['mcp_servers'][0]=dict(row,secrets_file=missing)
+    registry=ToolRegistry();register_mcp_tools(registry,host)
+    spec,blocked=registry.prepare(ToolCall('mcp_demo_act',{'action':'pausa'}))
+    assert blocked is not None  # ferramenta some antes de o modelo escolher
+    result=asyncio.run(spec.handler({'action':'pausa'},CancellationToken()))
+    if effect=='confirm':
+        row=proposals.list()[0];result=proposals.approve_visual(row.id,row.digest,CancellationToken())
+    assert result.status=='unavailable' and result.side_effect_state=='none'
+    assert 'segredos' in result.message
+    assert calls()==0

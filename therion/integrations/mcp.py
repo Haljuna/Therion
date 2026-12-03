@@ -44,6 +44,7 @@ def validate_schema(schema,depth=0):
 
 REQUIRED={'id','command','args','pinned_files','tools'}
 EFFECTS={'read','write','confirm'}
+PRE_CALL='Ação MCP não iniciada: '  # erro antes de tools/call: nada aconteceu no servidor
 REPO=Path(__file__).resolve().parents[2]
 
 
@@ -168,10 +169,11 @@ class MCPSession:
 
     def dispatch(self,operation,args):
         if operation!='call':raise ValueError('Operação MCP não registrada.')
-        tool=next((row for row in self.config['tools'] if row['name']==args.get('name')),None)
-        if tool is None:raise ValueError('Ferramenta MCP fora do cadastro.')
-        validate(args.get('arguments'),tool['inputSchema'])
+        sent=False
         try:
+            tool=next((row for row in self.config['tools'] if row['name']==args.get('name')),None)
+            if tool is None:raise ValueError('Ferramenta MCP fora do cadastro.')
+            validate(args.get('arguments'),tool['inputSchema'])
             verify_pins(self.config)
             self._start();found={};cursor=None
             for _ in range(4):
@@ -182,14 +184,17 @@ class MCPSession:
                 if not cursor:break
             actual=found.get(tool['name'])
             if actual is None or fingerprint(actual.get('inputSchema'))!=fingerprint(tool['inputSchema']):raise ValueError('Schema MCP mudou; revise novamente o cadastro.')
+            sent=True
             result=self._request('tools/call',{'name':tool['name'],'arguments':args['arguments']})
             if result.get('isError') is True:raise OSError('A ferramenta MCP informou falha; resultado não confirmado.')
             if not isinstance(result.get('content'),list) or any(not isinstance(item,dict) or item.get('type')!='text' or not isinstance(item.get('text'),str) for item in result['content']):
                 raise ValueError('Somente conteúdo textual MCP é suportado nesta entrega.')
-            if len(json.dumps(result.get('content'),ensure_ascii=False).encode('utf-8'))>16000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
+            if len(json.dumps(result.get('content'),ensure_ascii=False).encode('utf-8'))>15000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
             return {"content":result["content"]}
-        except Exception:
-            self.close();raise
+        except Exception as error:
+            self.close()
+            if not sent:raise ValueError(PRE_CALL+str(error)) from None
+            raise
 
     def close(self):
         process,self.process=self.process,None

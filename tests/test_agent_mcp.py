@@ -153,3 +153,7 @@ def test_mcp_review_lists_levels(registration):
     registration['tools']=[dict(base,name='ler',effect='read'),dict(base,name='tocar',effect='write'),dict(base,name='criar',effect='confirm')]
     text=review_text([registration])
     assert 'fixture · ler — leitura' in text and 'fixture · tocar — ação livre' in text and 'fixture · criar — com confirmação' in text
+
+
+def test_content_limit_leaves_margin_for_worker(env_session):
+    with pytest.raises(ValueError,match='grande demais'):call(env_session({'DEMO_TOKEN':'a'}),'15500')
