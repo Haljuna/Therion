@@ -52,6 +52,19 @@ def validate_secrets_path(name):
     if Path(name).resolve().is_relative_to(REPO):raise ValueError('Arquivo de segredos MCP não pode ficar dentro do repositório.')
 
 
+def read_secrets(name):
+    """Lê {NOME: valor} sem nunca citar valores em erros."""
+    problem=ValueError('Arquivo de segredos MCP ausente ou inválido.')
+    try:
+        path=Path(name)
+        if not path.is_file() or path.stat().st_size>64000:raise problem
+        data=json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError):raise problem from None
+    if not isinstance(data,dict) or len(data)>10 or any(not isinstance(key,str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',key)
+            or not isinstance(value,str) or len(value)>4000 for key,value in data.items()):raise problem
+    return data
+
+
 def validate_registry(rows):
     if not isinstance(rows,list) or len(rows)>4:raise ValueError('Cadastre no máximo quatro servidores MCP.')
     if len(json.dumps(rows,allow_nan=False).encode('utf-8'))>128000:raise ValueError('Cadastro MCP acima do limite.')
@@ -125,6 +138,7 @@ class MCPSession:
         if self.process is not None and self.process.poll() is None:return
         verify_pins(self.config)
         env={key:value for key,value in os.environ.items() if key.upper() in {'PATH','SYSTEMROOT','WINDIR','TEMP','TMP','LOCALAPPDATA','APPDATA','USERPROFILE'}}
+        if 'secrets_file' in self.config:env.update(read_secrets(self.config['secrets_file']))
         self.messages=queue.Queue(maxsize=64)
         self.process=subprocess.Popen([self.config['command'],*self.config['args']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,text=True,encoding='utf-8',env=env,cwd=str(Path(self.config['command']).parent),creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
@@ -165,8 +179,8 @@ class MCPSession:
             if result.get('isError') is True:raise OSError('A ferramenta MCP informou falha; resultado não confirmado.')
             if not isinstance(result.get('content'),list) or any(not isinstance(item,dict) or item.get('type')!='text' or not isinstance(item.get('text'),str) for item in result['content']):
                 raise ValueError('Somente conteúdo textual MCP é suportado nesta entrega.')
-            if len(json.dumps(result,ensure_ascii=False).encode('utf-8'))>8000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
-            return result
+            if len(json.dumps(result.get('content'),ensure_ascii=False).encode('utf-8'))>16000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
+            return {"content":result["content"]}
         except Exception:
             self.close();raise
 

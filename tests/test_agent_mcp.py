@@ -98,3 +98,50 @@ def test_secrets_file_rules(registration,tmp_path):
     outside=str(Path(repo.anchor)/'fora-do-repo'/'s.json')  # tmp_path fica dentro do repo
     registration['secrets_file']=outside
     assert validate_registry([registration])[0]['secrets_file']==outside
+
+
+@pytest.fixture
+def env_session(registration,tmp_path,monkeypatch):
+    import therion.integrations.mcp as mcp
+    monkeypatch.setattr(mcp,'REPO',Path(tmp_path.anchor)/'repo-ficticio')  # tmp_path fica dentro do repo
+    server=Path(registration['args'][0])
+    server.write_text(server.read_text(encoding='utf-8').replace(
+        "result={'content':[{'type':'text','text':'PONTE-42 '+row['params']['arguments']['query']}]}",
+        "import os;q=row['params']['arguments']['query'];text=os.environ.get('DEMO_TOKEN','-') if q=='env' else 'x'*int(q);"
+        "result={'content':[{'type':'text','text':text}],'structuredContent':{'ok':True}}"),encoding='utf-8')
+    registration['pinned_files'][str(server)]=hashlib.sha256(server.read_bytes()).hexdigest()
+    registration['tools'][0]['inputSchema']['properties']['query']['maxLength']=100
+    secrets=tmp_path/'segredos.json';registration['secrets_file']=str(secrets)
+    sessions=[]
+    def make(content):
+        if content is not None:secrets.write_text(json.dumps(content),encoding='utf-8')
+        session=mcp.MCPSession(registration);sessions.append(session);return session
+    yield make
+    for session in sessions:session.close()
+
+
+def call(session,query):
+    return session.dispatch('call',{'name':'lookup','arguments':{'query':query}})
+
+
+def test_secret_reaches_server(env_session):
+    result=call(env_session({'DEMO_TOKEN':'abc123'}),'env')
+    assert result['content'][0]['text']=='abc123'
+    assert 'structuredContent' not in result  # só o texto segue para o modelo
+
+
+def test_missing_secret_file_message(env_session):
+    with pytest.raises(ValueError,match='segredos') as error:call(env_session(None),'env')
+    assert 'abc123' not in str(error.value)
+
+
+@pytest.mark.parametrize('content',[{'DEMO_TOKEN':5},{'demo':'abc123'},['abc123']])
+def test_secret_not_in_errors(env_session,content):
+    with pytest.raises(ValueError,match='segredos') as error:call(env_session(content),'env')
+    assert 'abc123' not in str(error.value)
+
+
+def test_response_limit_16000(env_session):
+    session=env_session({'DEMO_TOKEN':'abc123'})
+    assert len(call(session,'12000')['content'][0]['text'])==12000
+    with pytest.raises(ValueError,match='grande demais'):call(session,'17000')
