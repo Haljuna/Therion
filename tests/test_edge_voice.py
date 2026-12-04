@@ -119,3 +119,14 @@ def test_voice_configuration_proposal_preserves_unrelated_settings(tmp_path):
     assert result['tts']['voice']=='alex_santa_c' and original['tts']=={'voice':'alex_santa_c','python_path':'keep-local'}
     disabled=module.proposal(result,None,disable=True)
     assert not disabled['tts']['enabled'] and not disabled['tts']['online_allowed']
+
+
+def test_edge_does_not_read_markdown_asterisks(tmp_path,monkeypatch):
+    """03/12 ao vivo: o Edge lia "asterisco asterisco clima"; o Kokoro já limpava, o Edge não."""
+    sent=[]
+    async def fake_download(text,voice,communicate):sent.append(text);return b'x'
+    monkeypatch.setattr(edge_worker,'download_audio',fake_download)
+    monkeypatch.setattr(edge_worker,'decode_wav',lambda content,output:0.1)
+    request={'text':'**Clima** de São João del-Rei: 18 °C.','output':str(tmp_path/'speech.wav'),'id':1,'stream':True}
+    asyncio.run(edge_worker.synthesize(request,edge_worker.VOICES[0],None,lambda value:None))
+    assert sent==['Clima de São João del-Rei: 18 °C.']

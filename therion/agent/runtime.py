@@ -163,6 +163,18 @@ class AgentRuntime:
                         return finish('partial',"Não entendi bem. Se quiser saber as horas ou o dia, é só perguntar.")
                     if unsupported_claim(decision.message,results):
                         return finish('partial','Não há recibo verificado para confirmar a ação anunciada. Nenhum novo efeito foi executado por essa resposta.')
+                    grounding=getattr(self.registry,'grounding',frozenset())
+                    if grounding and not any(call.name in grounding for call,_ in results):
+                        # 03/12 ao vivo: fila e aparelhos do Spotify inventados, sem nenhuma chamada.
+                        services=sorted({name.split('_')[1] for name in grounding if name.count('_')>=2})
+                        reason='A resposta não usou '+', '.join(services)+' neste turno; dados de serviço não podem vir de memória.'
+                        event('decision_rejected',reason=reason)
+                        if repair > 0:
+                            repair -= 1
+                            rows.append({'role':'user','content':reason+' Pedido original: '+message+
+                                '\nChame agora a ferramenta certa ('+', '.join(sorted(grounding))+') e responda só com o resultado dela.'})
+                            continue
+                        return finish('partial','Não consultei '+' nem '.join(name.capitalize() for name in services)+' agora, então não respondo de memória. Pode repetir o pedido?')
                     from .reading import missing_reading
                     if missing_reading(message,decision.message,results,cited,
                             historical_ids={source.get('id') for source in historical}):

@@ -12,6 +12,7 @@ def _phrase(text):
     text = text.replace('…', '...')
     text = re.sub(r'(?m)^[ \t]*(?:[-*•][ \t]+|#{1,6}[ \t]+)', '', text)
     text = re.sub(r'(?<!\w)\*\*(\S(?:[^\n]*?\S)?)\*\*(?!\w)', r'\1', text)
+    text = re.sub(r'(?<![\w*])\*(\S(?:[^*\n]*?\S)?)\*(?![\w*])', r'\1', text)   # *itálico*
     text = re.sub(r'[ \t]+[—–][ \t]+', ', ', text)
     # Quebras de linha sem pontuação precisam de uma pausa, não de palavras coladas.
     text = re.sub(r'([^\s.!?;:])[ \t]*\r?\n+[ \t]*(?=\S)', r'\1. ', text)
