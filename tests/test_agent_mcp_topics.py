@@ -15,10 +15,28 @@ def test_weather_phrases_bring_weather_tools(phrase):
     assert mcp_topic_tools(phrase,NAMES)==WEATHER
 
 
-@pytest.mark.parametrize('phrase',['O que está tocando?','Quais aparelhos do Spotify estão disponíveis?','Pauza a música',
-    'Continua a música.','Próxima música','Volume 30','Cria uma playlist chamada teste','Coloca Coldplay na fila'])
+@pytest.mark.parametrize('phrase',['O que está tocando?','Quais aparelhos do Spotify estão disponíveis?',
+    'Cria uma playlist chamada teste','Coloca Coldplay na fila','Qual a próxima música?','Lista os dispositivos disponíveis na rede'])
 def test_music_phrases_bring_music_tools(phrase):
     assert mcp_topic_tools(phrase,NAMES)==MUSIC
+
+
+# 03/12 ao vivo: com as 10 ferramentas, "continua a música" e "próxima música" viraram consulta (ou invenção).
+# Ordem de tocar/pausar/pular só recebe control_playback.
+@pytest.mark.parametrize('phrase',['Pauza a música','Continua a música.','Próxima música','Volume 30','Pausa',
+    'Pula a música','Música anterior','Volta a música anterior','Toca a música','Despausa a música','Retoma a música'])
+def test_playback_orders_bring_only_control(phrase):
+    assert mcp_topic_tools(phrase,NAMES)=={'mcp_spotify_control_playback'}
+
+
+@pytest.mark.parametrize('phrase',['Aumenta o volume','Abaixa o volume da música'])
+def test_relative_volume_also_reads_current_state(phrase):
+    assert mcp_topic_tools(phrase,NAMES)=={'mcp_spotify_control_playback','mcp_spotify_get_playback_state'}
+
+
+@pytest.mark.parametrize('phrase',['Transfere para outro dispositivo','Passa a música para o Echo Show','Muda o Spotify para o PC'])
+def test_transfer_brings_devices_and_transfer(phrase):
+    assert mcp_topic_tools(phrase,NAMES)=={'mcp_spotify_list_devices','mcp_spotify_transfer_playback'}
 
 
 @pytest.mark.parametrize('phrase',['Que horas são?','Abre o Discord','Quanto tempo falta para a prova?','Lista meus e-mails'])
@@ -60,3 +78,11 @@ def test_model_receives_mcp_tool_for_topic(host,phrase,tool):
     instance,seen=host
     instance.process_command(phrase)
     assert seen and tool in seen[0]
+
+
+def test_topic_answer_without_calling_the_service_is_not_accepted(host):
+    """03/12 ao vivo: "Próxima música" respondeu uma fila inventada sem chamar o Spotify."""
+    instance,seen=host
+    result=instance.process_command('Próxima música')
+    assert len(seen)==2   # uma correção pedindo a ferramenta
+    assert result.status!='success' and 'spotify' in result.message.casefold() and 'ok' not in result.message

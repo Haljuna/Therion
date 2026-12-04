@@ -59,6 +59,9 @@ def complete_reads(results):
 def reading_required(request, answer, *, cited_read_source=False):
     def normal(value):
         return ''.join(ch for ch in unicodedata.normalize('NFD', value.casefold()) if unicodedata.category(ch) != 'Mn')
+    # 03/12 ao vivo: o modelo copia do histórico o rodapé "Fontes consultadas" (que é do runtime);
+    # com "não há previsão de chuva", a palavra "fontes" fazia o clima parecer ausência numa nota.
+    answer = re.split(r'(?im)^[ \t]*fontes consultadas:', answer, maxsplit=1)[0]
     question, response = normal(request), normal(answer)
     resource = r'\b(?:nota|notas|fonte|fontes|documento|documentos|arquivo|arquivos|pdf)\b'
     clauses=re.split(r'(?<=[.!?;])\s+|\n',question)

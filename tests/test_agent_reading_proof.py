@@ -181,3 +181,16 @@ def test_stop_button_releases_real_qt_worker_and_shows_feedback(tmp_path):
         window._orchestrator.cancel_agent()
         if window._command_worker is not None:window._command_worker.wait(3000)
         qt.processEvents();window._orchestrator.close();window.deleteLater();qt.processEvents()
+
+
+@pytest.mark.parametrize('answer',[
+    'Em São João del-Rei está nublado, 18 °C. Não há previsão de chuva.\n\nFontes consultadas:\nmcp:clima:get_current_weather — Servidor MCP cadastrado: clima',
+    'Está nublado, 18 °C, e não há previsão de chuva hoje.\nFontes consultadas: mcp:clima:get_current_weather'])
+def test_weather_answer_with_copied_sources_footer_is_not_a_reread(answer):
+    """03/12 ao vivo: "Como está o clima?" foi barrado; o modelo copiou o rodapé "Fontes consultadas" do histórico."""
+    assert not reading_required('Como está o clima?',answer)
+    assert not missing_reading('Como está o clima?',answer,[],set())
+
+
+def test_absence_about_notes_still_needs_a_read():
+    assert reading_required('O que diz a nota Aurora?','A nota não contém senha.')

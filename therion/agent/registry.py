@@ -87,6 +87,8 @@ class ToolRegistry:
     def __init__(self, *, control_tools=True):
         self._tools = {}
         self.advertised = None
+        # Ferramentas de serviço externo (ex.: MCP) que o pedido exige: sem chamar nenhuma, a resposta seria de cabeça.
+        self.grounding = frozenset()
         async def ask(arguments,token):
             token.check()
             return ToolResult('awaiting_clarification',message=arguments['question'])

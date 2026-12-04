@@ -564,12 +564,14 @@ class AgentSupport:
         web_topic_followup=(self._agent_waiting_for_answer
             and conversation_control(syntax.command).startswith('sobre ')
             and 'pesquis' in conversation_control(previous_reply))
+        topic_tools=set() if (direct_app or direct_calendar or direct_search or direct_draft or direct_gmail or grounded_kind or web_topic_followup) else mcp_topic_tools(syntax.command,registry.names())
         registry.enable_discovery({'prepare_existing_action'} if direct_app or direct_calendar else
                                   {'search_notes'} if direct_search else
                                   {'gmail_profile','gmail_prepare_draft'} if direct_draft else
                                   {'gmail_search','gmail_message_headers','gmail_thread'} if direct_gmail else
                                   {'search_notes','read_source'} if grounded_kind else
-                                  {'web_search','web_read_source'} if web_topic_followup else initial_tools(syntax.command)|mcp_topic_tools(syntax.command,registry.names()))
+                                  {'web_search','web_read_source'} if web_topic_followup else initial_tools(syntax.command)|topic_tools)
+        registry.grounding=frozenset(topic_tools)
         pending = []
 
         async def existing_action(arguments, token):

@@ -25,6 +25,9 @@ def test_values_and_literal_content_are_not_changed(text):
     ('**Olá**, Marcus…', 'Olá, Marcus...'),
     ('Espere — ainda não terminei.', 'Espere, ainda não terminei.'),
     ('Opções:\n- Abrir\n- Cancelar', 'Opções: Abrir. Cancelar'),
+    ('**Clima** de São João del-Rei', 'Clima de São João del-Rei'),
+    ('Está *nublado* agora.', 'Está nublado agora.'),
+    ('- **Título**: "Blinding Lights"', 'Título: "Blinding Lights"'),
 ])
 def test_only_spoken_punctuation_and_formatting_are_prepared(text,expected):
     assert phrase_for_speech(text)==expected

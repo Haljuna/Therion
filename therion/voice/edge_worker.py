@@ -19,9 +19,11 @@ import wave
 try:
     from .kokoro_worker import chunk_speech
     from .providers import EDGE_VOICES
+    from .speech_phrasing import phrase_for_speech
 except ImportError:
     from kokoro_worker import chunk_speech
     from providers import EDGE_VOICES
+    from speech_phrasing import phrase_for_speech
 
 VOICES = EDGE_VOICES
 MAX_AUDIO_BYTES = 6 * 1024 * 1024
@@ -95,7 +97,8 @@ async def synthesize(request, voice, communicate, emit):
     parts = chunk_speech(text) if request.get('stream') else [text]
     for index, part in enumerate(parts):
         started = time.perf_counter()
-        content = await asyncio.wait_for(download_audio(part, voice, communicate), timeout=40)
+        # 03/12 ao vivo: sem isso o Edge lia "asterisco asterisco" do negrito (o Kokoro já limpava).
+        content = await asyncio.wait_for(download_audio(phrase_for_speech(part), voice, communicate), timeout=40)
         output = base if index == 0 else base.with_name(f'{base.stem}-{index}{base.suffix}')
         duration = decode_wav(content, output)
         emit({'event': 'audio', 'id': request.get('id'), 'part': index,

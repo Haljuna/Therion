@@ -11,7 +11,15 @@ from .rpc import OwnedWorker
 
 # O modelo pequeno não abre o catálogo: pedidos de clima e música já anunciam as ferramentas certas.
 TOPICS=((re.compile(r'\b(?:chov\w*|chuv\w*|clima|temperatura|previsao do tempo|graus|umidade|vento|qualidade do ar)\b'),('weather','air_quality')),
-    (re.compile(r'\b(?:musicas?|tocando|spotify|playlists?|pausa|pauza|proxima|volume|fila|faixas?|album|artista)\b'),('playback','music','devices','playlist','queue')))
+    (re.compile(r'\b(?:musicas?|tocando|spotify|playlists?|pausa|pauza|proxima|volume|fila|faixas?|album|artista|dispositivos?)\b'),('playback','music','devices','playlist','queue')))
+# 03/12 ao vivo: com as 10 ferramentas de música, o 4B consultava (ou inventava) em vez de agir.
+# Ordem simples recebe só a ferramenta da ação; pergunta continua com o conjunto todo.
+MUSIC_NOUN=r'(?:\s+(?:a\s+|o\s+)?(?:musica|som|spotify))?'
+ORDER=re.compile(r'(?:continua|continue|retoma|retome|despausa|toca|play)\s+(?:a\s+|o\s+)?(?:musica|som|spotify)'
+    r'|(?:pausa|pauza|pause|para)'+MUSIC_NOUN+r'|(?:proxima|pula|avanca)\b.*|(?:volta\s+(?:a\s+)?)?(?:musica\s+)?anterior'
+    r'|volume\b.*')
+RELATIVE_VOLUME=re.compile(r'(?:aumenta|abaixa|diminui|sobe|baixa)\s+(?:o\s+)?(?:volume|som)\b.*')
+TRANSFER=re.compile(r'\b(?:transfere|transferir|passa|muda|joga)\b.*\b(?:para|pro|pra)\b')
 
 
 def mcp_topic(command):
@@ -21,9 +29,15 @@ def mcp_topic(command):
 
 def mcp_topic_tools(command,names):
     from therion.context.language import control
-    text=control(command);found=set()
+    text=control(command).strip(' .!?');found=set()
     for pattern,keys in TOPICS:
         if pattern.search(text):found|={name for name in names if name.startswith('mcp_') and any(key in name.casefold() for key in keys)}
+    if TRANSFER.search(text) and (found or re.search(r'\bdispositivo\b',text)):
+        return {name for name in names if name.startswith('mcp_') and name.endswith(('_list_devices','_transfer_playback'))}
+    if found and ORDER.fullmatch(text):
+        return {name for name in found if name.endswith('_control_playback')} or found
+    if found and RELATIVE_VOLUME.fullmatch(text):
+        return {name for name in found if name.endswith(('_control_playback','_get_playback_state'))} or found
     return found
 
 
