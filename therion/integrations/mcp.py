@@ -71,8 +71,9 @@ def validate_registry(rows):
     if len(json.dumps(rows,allow_nan=False).encode('utf-8'))>128000:raise ValueError('Cadastro MCP acima do limite.')
     result=[];identifiers=set()
     for row in rows:
-        if not isinstance(row,dict) or not REQUIRED<=set(row)<=REQUIRED|{'secrets_file'}:raise ValueError('Cadastro MCP precisa de id, command, args, pinned_files e tools.')
+        if not isinstance(row,dict) or not REQUIRED<=set(row)<=REQUIRED|{'secrets_file','hint'}:raise ValueError('Cadastro MCP precisa de id, command, args, pinned_files e tools.')
         if 'secrets_file' in row:validate_secrets_path(row['secrets_file'])
+        if 'hint' in row and (not isinstance(row['hint'],str) or not 1<=len(row['hint'])<=300):raise ValueError('Dica MCP precisa ter de 1 a 300 caracteres.')
         if not isinstance(row['id'],str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,11}',row['id']) or row['id'] in identifiers:raise ValueError('ID MCP inválido ou duplicado.')
         identifiers.add(row['id'])
         if not isinstance(row['command'],str):raise ValueError('Executável MCP inválido.')

@@ -157,3 +157,25 @@ def test_mcp_review_lists_levels(registration):
 
 def test_content_limit_leaves_margin_for_worker(env_session):
     with pytest.raises(ValueError,match='grande demais'):call(env_session({'DEMO_TOKEN':'a'}),'15500')
+
+
+@pytest.mark.parametrize('hint,ok',[('Cidade padrão: São João del-Rei, MG.',True),('',False),('x'*301,False),(5,False)])
+def test_hint_rules(registration,hint,ok):
+    registration['hint']=hint
+    if ok:assert validate_registry([registration])[0]['hint']==hint
+    else:
+        with pytest.raises(ValueError):validate_registry([registration])
+
+
+def test_hint_reaches_model_description(registration):
+    from types import SimpleNamespace
+    from therion.integrations.mcp_tools import register_mcp_tools
+    registration['hint']='Cidade padrão: São João del-Rei, MG.'
+    specs=[]
+    registry=SimpleNamespace(register=specs.append)
+    host=SimpleNamespace(_agent_config={'mcp_enabled':True,'mcp_servers':[registration]},_agent_workers={})
+    try:
+        register_mcp_tools(registry,host)
+        assert specs and all(spec.description.endswith('Cidade padrão: São João del-Rei, MG.') for spec in specs)
+    finally:
+        for worker in host._agent_workers.values():worker.close()

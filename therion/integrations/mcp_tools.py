@@ -79,7 +79,7 @@ def register_mcp_tools(registry,host):
                     lambda frozen,cancel:allowed(frozen),token_aware=True,preparation_token=token)
                 return ToolResult('awaiting_confirmation',data={'proposal_id':row.id},message='Preparei a prévia: '+preview[:300]+'\nRevise a ação no painel Capacidades.',side_effect_state='pending')
             handler,effect={'read':(read,'read'),'write':(write,'write'),'confirm':(confirm,'external')}[spec['effect']]
-            registry.register(ToolSpec(name,spec['description'],spec['inputSchema'],handler,effect=effect,authorize=allowed,
+            registry.register(ToolSpec(name,(spec['description']+' '+server['hint']) if 'hint' in server else spec['description'],spec['inputSchema'],handler,effect=effect,authorize=allowed,
                 verify=verified,available=available))
         for spec in server['tools']:tool(spec)
     for server in servers:register(server)
