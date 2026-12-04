@@ -16,7 +16,8 @@ class LearningReviewer:
         token=self.token
         if token:token.cancel()
 
-    def start(self,provider,observations):
+    def start(self,provider,observations,context_tokens=8192):
+        # Mesmo num_ctx da conversa: outro valor faz o Ollama recarregar o modelo do disco a cada turno.
         self.cancel()
         if self.thread and self.thread.is_alive():return False
         token=CancellationToken()
@@ -65,7 +66,7 @@ class LearningReviewer:
             prompt=('Revise somente os resultados operacionais fictícios/técnicos abaixo. Se houver procedimento reutilizável, '
                 'consulte o índice e proponha um procedimento genérico. Se já existir, leia a revisão atual e proponha a correção. Não copie dados pessoais, e-mails ou notas. '
                 'Se não houver aprendizado útil, finalize sem proposta.\n'+json.dumps(observations,ensure_ascii=False))
-            await AgentRuntime(provider,registry,store=self.library.store).run(prompt,session_id='review',token=token,budget=TurnBudget(seconds=30,iterations=4),temporary=True)
+            await AgentRuntime(provider,registry,store=self.library.store).run(prompt,session_id='review',token=token,budget=TurnBudget(seconds=30,iterations=4,context_tokens=context_tokens,output_tokens=min(2048,context_tokens//2)),temporary=True)
         def run():
             try:asyncio.run(review())
             except Exception:return

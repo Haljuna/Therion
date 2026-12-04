@@ -30,7 +30,10 @@ while (!(Get-State 'http://127.0.0.1:11435/api/version')) {
     Start-Sleep -Seconds 1
 }
 Write-Output 'Preparando a mesma IA local antes de abrir o Therion...'
-$body=@{model=$config.ai.model;messages=@(@{role='user';content='Responda somente OK.'});think=$false;stream=$false;keep_alive='30m';options=@{num_ctx=8192;num_predict=8}} | ConvertTo-Json -Depth 8 -Compress
+# Mesmo num_ctx do agente (como no Start-Therion.ps1); outro valor faz o Ollama recarregar o modelo na primeira pergunta.
+$warmContext=8192
+if ($config.agent.context_tokens -is [int] -and $config.agent.context_tokens -ge 1024 -and $config.agent.context_tokens -le 16384) { $warmContext=$config.agent.context_tokens }
+$body=@{model=$config.ai.model;messages=@(@{role='user';content='Responda somente OK.'});think=$false;stream=$false;keep_alive='30m';options=@{num_ctx=$warmContext;num_predict=8}} | ConvertTo-Json -Depth 8 -Compress
 $warm=Invoke-RestMethod -Method Post -Uri $config.ai.endpoint -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 240
 if (!$warm.done -or !$warm.message.content) { throw 'A IA nao confirmou prontidao.' }
 $runtime=Join-Path $repo 'tmp\parakeet-therion-20261020'

@@ -325,6 +325,27 @@ def test_learning_review_cannot_propose_before_reading_index(tmp_path):
     assert provider.tool_names=={'procedure_index','procedure_read','procedure_propose','procedure_revise'}
 
 
+def test_learning_review_uses_conversation_context_size(tmp_path):
+    # 04/12: a revisão pedia num_ctx 8192 e a conversa 12288; o Ollama recarregava o modelo do HD (18-100 s) a cada turno.
+    from therion.core.orchestrator import Orchestrator
+    from therion.agent import AgentDecision,ToolCall
+    from tests.test_agent_runtime import ScriptedProvider
+    seen=[]
+    class Recording(ScriptedProvider):
+        async def decide(self,messages,schemas,budget,token,event):
+            seen.append(budget.context_tokens)
+            return await super().decide(messages,schemas,budget,token,event)
+    host=Orchestrator(simulate=True,vault_root=str(tmp_path),log_dir=str(tmp_path/'logs'),
+        agent_config={'enabled':True,'learning_enabled':True,'context_tokens':12288,'output_tokens':2048},agent_state_root=tmp_path/'state')
+    try:
+        host._agent_provider=Recording(AgentDecision('tools',calls=(ToolCall('load_tools',{'names':['procedure_index']}),)),
+            AgentDecision('final','Pronto.'),AgentDecision('final','Sem proposta.'))
+        assert host.process_command('Faça uma consulta técnica.').status=='success'
+        host._agent_reviewer.thread.join(timeout=3)
+        assert len(seen)==3 and set(seen)=={12288}
+    finally:host.close()
+
+
 def test_task_state_change_is_atomic_against_preview_version(tmp_path):
     from therion.integrations.tasks import TaskInbox
     from therion.agent.proposals import fingerprint
