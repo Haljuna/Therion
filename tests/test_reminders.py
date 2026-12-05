@@ -1,4 +1,5 @@
 """Aviso antes do compromisso: só agenda do panorama, guardado enquanto o usuário está ocupado."""
+import time
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -158,6 +159,41 @@ def test_game_mode_unloads_the_model_once_per_full_screen_session(app, tmp_path,
         window._poll_game_mode(False)
         window._poll_game_mode(True); window._poll_game_mode(True)
         window._game_thread.join(5)                     # falha ao liberar nunca derruba a janela
+    finally:
+        window._processing = False
+        close(app, window)
+
+
+def test_game_mode_ignores_therion_full_screen_and_waits_after_a_request(app, tmp_path, monkeypatch):
+    # 04/12: a própria janela do Therion em tela cheia virava "jogo", e o modelo saía logo depois de cada pedido.
+    window = make_window(app, tmp_path, monkeypatch, False, game_mode=True)
+    try:
+        window._orchestrator.ai_core = MagicMock()
+        provider = window._orchestrator.ai_core._provider
+        freed = []
+        monkeypatch.setattr(window, '_append', lambda sender, text: None)
+        monkeypatch.setattr(reminders, 'do_not_disturb', lambda: True)
+        monkeypatch.setattr(reminders, 'fullscreen_screen', lambda: None)
+        monkeypatch.setattr('therion.context.semantic_index.unload_all', lambda: freed.append(1))
+        monkeypatch.setattr(reminders, 'foreground_is_ours', lambda: True)
+        for _ in range(3):
+            window._poll_reminders()
+        assert provider.unload.call_count == 0                 # tela cheia do próprio Therion não é jogo
+        monkeypatch.setattr(reminders, 'foreground_is_ours', lambda: False)
+        window._set_processing(True); window._set_processing(False)
+        for _ in range(3):
+            window._poll_reminders()
+        assert provider.unload.call_count == 0 and freed == []  # acabou de conversar: segura o modelo
+        window._last_turn_at -= 301
+        window._poll_reminders()
+        window._game_thread.join(5)
+        assert provider.unload.call_count == 1                 # 5 min depois do último pedido, libera
+        time.sleep(0.2)                                        # deixa a limpeza já disparada terminar
+        window._set_processing(True); window._set_processing(False)
+        count = len(freed)
+        window._poll_reminders(); window._poll_reminders()
+        time.sleep(0.2)
+        assert len(freed) == count                             # falou no jogo: não tira o modelo a cada volta
     finally:
         window._processing = False
         close(app, window)

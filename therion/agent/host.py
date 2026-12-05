@@ -689,7 +689,7 @@ class AgentSupport:
             if self._agent_reviewer is None:
                 self._agent_reviewer = LearningReviewer(ProcedureLibrary(self._agent_store))
             observations=[{'tool':call.name,'status':row.status,'verified':row.side_effect_state=='verified','recovered_issue':bool(row.resolves)} for call,row in result.results]
-            self._agent_reviewer.start(provider,observations)
+            self._agent_reviewer.start(provider,observations,context_tokens=config['context_tokens'])
         status = {'completed':'success','awaiting_clarification':'clarification','failed':'ai_invalid_response'}.get(result.status,result.status)
         from .presentation import speech_text
         return OrchestrationResult(status=status, message=result.message,speech_message=speech_text(result.status,result.message))
