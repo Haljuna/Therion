@@ -1235,6 +1235,8 @@ class MainWindow(QMainWindow):
         provider = getattr(getattr(self._orchestrator, 'ai_core', None), '_provider', None)
         if self._game_polls < 2 or self._game_unloaded or self._processing or not hasattr(provider, 'unload'):
             return
+        if MainWindow._talked_recently(self):
+            return
         self._unload_model()
         # 19/11: entrar e sair da tela cheia repetia o aviso a cada partida; uma vez por hora basta.
         shown, now = getattr(self, '_game_notice_at', None), time.monotonic()
@@ -1244,6 +1246,11 @@ class MainWindow(QMainWindow):
         message = 'Modo jogo: liberei a placa de vídeo. Meu primeiro pedido depois disso demora um pouco mais.'
         if not self._focus_hold(message):
             self._append('Therion', message)
+
+    def _talked_recently(self):
+        # 04/12: descarregar logo depois de um pedido fazia a próxima fala esperar 1-2 min de recarga do HD.
+        last = getattr(self, '_last_turn_at', None)
+        return last is not None and time.monotonic() - last < 300   # o keep_alive do Ollama também é 5 min
 
     def _unload_model(self):
         provider = getattr(getattr(self._orchestrator, 'ai_core', None), '_provider', None)
@@ -1340,8 +1347,8 @@ class MainWindow(QMainWindow):
             # a cada tick: o problema pode passar sem aviso nenhum, e o âmbar tem de sumir
             self._sync_mini_orb()
         if self._game_mode:
-            self._poll_game_mode(full_screen)
-        if self._game_forced or self._game_unloaded:
+            self._poll_game_mode(full_screen and not reminders.foreground_is_ours())
+        if (self._game_forced or self._game_unloaded) and not self._talked_recently():
             self._game_keep_free()
         if self._pc_watch is not None:
             self._poll_pc_watch(full_screen)
@@ -2140,6 +2147,7 @@ class MainWindow(QMainWindow):
         if processing:
             self._cancel_voice_if_active()
         self._processing = processing
+        self._last_turn_at = time.monotonic()   # o modo de jogo não descarrega logo depois de uma conversa
         if not processing:
             narration=getattr(self,'_progress_narration',None)
             if narration is not None:narration.cancel()

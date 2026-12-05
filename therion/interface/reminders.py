@@ -23,6 +23,18 @@ def do_not_disturb():
     return state.value in (2, 3, 4)   # QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
 
 
+def foreground_is_ours():
+    """True quando a janela da frente é deste processo (o Therion em tela cheia não é jogo)."""
+    import os
+    try:
+        user32 = ctypes.windll.user32
+        pid = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+    except (OSError, AttributeError):
+        return False
+    return pid.value == os.getpid()
+
+
 def fullscreen_screen():
     """Retângulo (coordenadas lógicas do Qt) do monitor do app em primeiro plano, só quando do_not_disturb()."""
     if not do_not_disturb():
