@@ -172,6 +172,15 @@ class TestCreateEventParsing(unittest.TestCase):
         self.assertIsNotNone(intent)
         self.assertEqual(intent.action, "criar evento calendário")
 
+    def test_title_drops_na_agenda(self):
+        """12/12 ao vivo: "Marca na agenda a próxima consulta…" virava o título "Na agenda a próxima consulta"."""
+        for phrase in ("Marca na agenda a próxima consulta amanhã às 10 horas",
+                       "marca no calendário a próxima consulta amanhã às 10h",
+                       "marca na minha agenda a próxima consulta amanhã às 10h"):
+            intent = self.ir.parse(phrase)
+            self.assertEqual(intent.action, "criar evento calendário")
+            self.assertEqual(intent.entities['title'].casefold(), "a próxima consulta")
+
     # --- Preservação de raw_command ---
 
     def test_raw_command_preserved_with_punctuation(self):

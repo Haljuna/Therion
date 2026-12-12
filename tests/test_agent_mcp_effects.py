@@ -68,6 +68,7 @@ def test_write_failure_is_uncertain(setup):
     make,calls=setup;_,registry,_=make('write')
     _,result=run(registry,'falha')
     assert result.status=='uncertain' and result.side_effect_state=='uncertain'
+    assert 'feito falha' in result.message   # 12/12: o motivo do servidor (ex.: sem aparelho ativo) chega ao usuário
     assert calls()==1
 
 

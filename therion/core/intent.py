@@ -287,7 +287,9 @@ class IntentRecognizer:
         # Padrão A: imperativo existente
         imperative_match = self._CREATE_EVENT_IMPERATIVE_PATTERN.match(_event_candidate)
         if imperative_match:
-            rest = imperative_match.group(1).strip()
+            # "Marca na agenda X": o lugar não faz parte do título.
+            rest = re.sub(r'^(?:na\s+(?:minha\s+)?agenda|no\s+(?:meu\s+)?calend[aá]rio)\s+', '',
+                          imperative_match.group(1).strip(), flags=re.IGNORECASE)
 
             # Rejeitar artefatos não-calendário
             if self._REJECT_ARTIFACT_PATTERN.match(rest):
