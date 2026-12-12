@@ -90,13 +90,16 @@ def _conversa(texto_ate_a_fala, *, confianca=-0.06, pendentes=(), modo=True, abe
                                                          _pendings=lambda: list(pendentes)))
 
 
-def test_conversa_aberta_so_responde_ao_nome_ou_ate_8_s_depois_da_resposta():
+def test_conversa_aberta_so_responde_ao_nome_ou_ate_4_s_depois_da_resposta():
     # 22/11, escolha A: "amanhã vai chover lá em casa..." veio da sala com confiança -0,06 e foi respondida.
+    # 12/12, escolha B: a janela caiu de 8 s para 4 s.
     import time
     from therion.interface.desktop import MainWindow
     fundo = MainWindow._background_speech
     frase = 'Ah, eu acho que amanhã vai chover lá em casa, sabe?'
-    assert not fundo(_conversa(2.0), frase)                     # começou a falar 7 s depois: ainda é com ele
+    assert not fundo(_conversa(2.0, captura_em=101.0), frase)   # começou a falar 3 s depois: ainda é com ele
+    assert fundo(_conversa(4.0, captura_em=101.0), frase)       # 5 s depois, sem o nome: conversa de fundo
+    assert fundo(_conversa(2.0), frase)                         # 7 s depois (antes passava): conversa de fundo
     assert fundo(_conversa(4.0), frase)                         # 9 s depois, sem o nome: conversa de fundo
     assert fundo(_conversa(40.0), 'libera espaço')              # nem regra fixa passa fora da janela
     assert not fundo(_conversa(40.0), 'Therion, libera espaço')  # com o nome, sempre

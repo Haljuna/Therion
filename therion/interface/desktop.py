@@ -237,7 +237,7 @@ STYLESHEET = (
 )
 
 
-CONVERSATION_WINDOW_SECONDS = 8.0
+CONVERSATION_WINDOW_SECONDS = 4.0   # 12/12, escolha B: era 8 s e a conversa de fundo logo depois da resposta passava
 
 
 def log_autonomy_error(error, path=None):
@@ -2328,7 +2328,7 @@ class MainWindow(QMainWindow):
         self._insert_transcribed_text(text)
 
     def _speech_late(self):
-        # 22/11, escolha A: na conversa aberta, fala que começou mais de 8 s depois da última resposta
+        # 22/11, escolha A: na conversa aberta, fala que começou mais de 4 s (12/12; era 8 s) depois da última resposta
         # (ou da abertura) e sem o nome é de fundo, mesmo clara. Fora da conversa (tecla) vale só a confiança.
         started = getattr(getattr(self, '_voice_pipeline', None), 'speech_started_after', None)
         heard = getattr(self, '_conversation_heard_at', None)
