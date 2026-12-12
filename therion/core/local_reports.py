@@ -23,7 +23,7 @@ _PC = re.compile(
     r'|como (?:esta|ta) (?:a memoria|a saude) do (?:pc|computador)|(?:saude|estado) do (?:pc|computador)' + _POLITE)
 _PROJECT = re.compile(
     r'(?:como (?:esta|ta|anda|vai)|(?:qual (?:e )?)?(?:o )?(?:status|estado|situacao) d[oe]) (?:o |a )?(projeto )?(.+?)' + _POLITE)
-_GAME = r'(?:o |a )?mod[oa]s? (?:de )?(?:jogo|julgo|julho|game)'  # o Whisper ouve "moda de jogo", "modo de julgo", "modo de julho"
+_GAME = r'(?:o |a )?m(?:od|ad|at)[oa]s? (?:de )?(?:jogo|julgo|julho|game)'  # o Whisper ouve "moda/mada/mato de jogo", "modo de julgo", "modo de julho"
 # 24/11: "abre o modo de jogo" foi para o catálogo de apps. Qualquer verbo antes liga ("abre", "pode ligar", "deixa no"),
 # menos pergunta, negação, frase dupla com "e" (essa é da cleanup_then_game ou da IA) e verbo de desligar
 # que a _GAME_OFF não conheça ("encerro" nunca pode ligar).

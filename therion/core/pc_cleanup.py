@@ -19,7 +19,7 @@ OFFER_SECONDS = 120
 _GB = 1024 ** 3
 _POLITE = r'(?:,? por favor)?'
 _ASK = re.compile(r'(?:therion,? )?(?:(?:pode |voce pode )?(?:libera|libere|liberar|libero|limpa|limpe|limpar|faz|faca) )'
-                  r'(?:um pouco de |uma limpeza n[oa] |o )?(?:espaco|disco|disco c|c|temporarios|os temporarios)'
+                  r'(?:um pouco de |uma limpeza n[oa] |o )?(?:espaco|disco|disco c|c|(?:os )?temporarios(?: seguros)?)'
                   r'(?: (?:do|no|n[oa]) (?:pc|computador|disco c|disco|c))?' + _POLITE)
 _YES = {'sim', 'pode', 'pode limpar', 'sim pode', 'pode sim', 'limpa', 'limpe', 'claro', 'manda', 'sim por favor', 'pode ser'}
 _NO = {'nao', 'nao precisa', 'agora nao', 'deixa', 'deixa assim', 'nao obrigado', 'nao limpa'}
