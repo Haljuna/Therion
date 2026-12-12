@@ -6,7 +6,7 @@ CLAIMS=re.compile(r'\b(?:enviei|enviamos|mandei|foi enviad[oa]|salvei|salvamos|f
 
 # Sem nenhuma ferramenta bem-sucedida no turno, "foi registrado/encerrado" só pode ser invenção.
 # Com leitura bem-sucedida a frase pode relatar o que a fonte mostra, então não entra aqui.
-PASSIVE=re.compile(r'\b(?:foi|foram)\s+(?:registrad|aplicad|encerrad|conclu[ií]d|cancelad|agendad|marcad|adicionad|removid|apagad|exclu[ií]d|atualizad)[oa]s?\b',re.I)
+PASSIVE=re.compile(r'\b(?:foi|foram|est[áa]|est[ãa]o)\s+(?:registrad|aplicad|encerrad|conclu[ií]d|cancelad|agendad|marcad|adicionad|removid|apagad|exclu[ií]d|atualizad)[oa]s?\b',re.I)
 
 # 23/11: "Estou registrando sua solicitação..." e "Espaço liberado. Modo de jogo ativo." sem ferramenta nenhuma.
 ACTIVE=re.compile(r'\b(?:estou|estamos|vou)\s+(?:registrando|anotando|salvando|liberando|ativando|enviando|agendando|criando|abrindo|apagando)\b'

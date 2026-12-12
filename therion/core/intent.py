@@ -214,6 +214,9 @@ class IntentRecognizer:
 
         short_search = re.fullmatch(r'(?:therion[,\s]+)?(?:procure|procura|busque|busca)\s+(?:por\s+)?'
                                    r'(.+?)(?:\s+para mim)?[.!?]*', cleaned, re.I)
+        # "Pesquisa X" sozinho pode ser web; com o lugar no fim ("no segundo cérebro", "no cofre") é busca local.
+        short_search = short_search or re.fullmatch(r'(?:therion[,\s]+)?(?:pesquise|pesquisa|pesquisar)\s+(?:por\s+)?'
+                                   r'(.+?\s+no\s+(?:segundo\s+c[eé]rebro|cofre))[.!?]*', cleaned, re.I)
         if short_search and not re.search(r'\b(?:internet|google|web|online|sites?)\b', cleaned, re.I):
             return Intent(action='buscar segundo cérebro', target=search_term(short_search[1]),
                           raw_command=command, requires_confirmation=False)
