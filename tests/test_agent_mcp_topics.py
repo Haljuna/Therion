@@ -1,5 +1,6 @@
 """Pedidos de clima e música anunciam as ferramentas MCP ao modelo pequeno."""
 import pytest
+from therion.agent.contracts import ToolResult
 from therion.integrations.mcp_tools import mcp_topic_tools
 
 NAMES={'mcp_clima_get_current_weather','mcp_clima_get_weather_byDateTimeRange','mcp_clima_get_air_quality',
@@ -52,8 +53,8 @@ def host(tmp_path,monkeypatch):
     from therion.core.ai_provider_ollama import OllamaProvider
     from therion.core.orchestrator import Orchestrator
     servers=[{'id':'clima','tools':[{'name':'get_current_weather'}]},
-             {'id':'spotify','tools':[{'name':'control_playback'},{'name':'create_playlist'}]}]
-    called=[];failing=[]
+             {'id':'spotify','tools':[{'name':'control_playback'},{'name':'create_playlist'},{'name':'search_music'},{'name':'list_devices'}]}]
+    called=[];failing=[];replies={}
     playing={'content':[{'type':'text','text':'{"is_playing": true, "track": {"name": "Fumaça do ice", "artist": "Mc Menor Rf"}, "device": "MARCUS"}'}]}
     def fake_register(registry,host):
         for row in servers:
@@ -61,10 +62,13 @@ def host(tmp_path,monkeypatch):
                 name='mcp_'+row['id']+'_'+tool['name']
                 async def handler(arguments,token,name=name):
                     called.append((name,arguments))
+                    if name in replies:return replies[name](arguments)
                     if failing:return ToolResult('failed',message='Não aconteceu no spotify: Playback is restricted',side_effect_state='none')
                     return ToolResult('success',data=playing,side_effect_state='verified')
-                schema=({'type':'object','properties':{'action':{'type':'string'},'volume_percent':{'type':'integer'}},'required':['action'],'additionalProperties':False}
-                    if tool['name']=='control_playback' else object_schema())
+                schema=({'type':'object','properties':{'action':{'type':'string'},'volume_percent':{'type':'integer'},'track_ids':{'type':'array','items':{'type':'string'}},'device_id':{'type':'string'}},'required':['action'],'additionalProperties':False}
+                    if tool['name']=='control_playback' else
+                    {'type':'object','properties':{'query':{'type':'string'},'limit':{'type':'integer'}},'required':['query'],'additionalProperties':False}
+                    if tool['name']=='search_music' else object_schema())
                 registry.register(ToolSpec(name,'fixture',schema,handler,effect='write' if tool['name']=='control_playback' else 'read',authorize=lambda args:True,verify=lambda args,result:True))
     monkeypatch.setattr('therion.integrations.mcp_tools.register_mcp_tools',fake_register)
     seen=[]
@@ -76,13 +80,13 @@ def host(tmp_path,monkeypatch):
     instance=Orchestrator(simulate=True,vault_root=str(tmp_path/'vault'),log_dir=str(tmp_path/'logs'),
         ai_core=AICore(OllamaProvider(),[]),agent_config={'enabled':True,'mcp_enabled':True,'mcp_servers':servers},agent_state_root=tmp_path/'agent')
     instance._agent_config.update(mcp_enabled=True,mcp_servers=servers)  # cadastro fictício não passa na validação real
-    instance._fixture_called=called;instance._fixture_failing=failing
+    instance._fixture_called=called;instance._fixture_failing=failing;instance._fixture_replies=replies
     yield instance,seen
     instance.close()
 
 
 @pytest.mark.parametrize('phrase,tool',[('Vai chover hoje?','mcp_clima_get_current_weather'),
-    ('Toca Coldplay no Spotify','mcp_spotify_control_playback'),('Cria uma playlist chamada teste','mcp_spotify_create_playlist')])
+    ('Quero ouvir Coldplay no Spotify','mcp_spotify_control_playback'),('Cria uma playlist chamada teste','mcp_spotify_create_playlist')])
 def test_model_receives_mcp_tool_for_topic(host,phrase,tool):
     instance,seen=host
     instance.process_command(phrase)
@@ -134,7 +138,7 @@ def test_simple_music_order_goes_straight_to_the_action(host,phrase,arguments,re
     assert result.message.split('\n\nFontes consultadas:',1)[0]==reply
 
 
-@pytest.mark.parametrize('phrase',['Toca Coldplay no Spotify','Volume 300','Aumenta o volume'])
+@pytest.mark.parametrize('phrase',['Quero ouvir Coldplay no Spotify','Volume 300','Aumenta o volume'])
 def test_music_request_with_details_still_goes_to_the_model(host,phrase):
     instance,seen=host
     instance.process_command(phrase)
@@ -157,6 +161,68 @@ def test_model_music_reply_keeps_only_first_paragraph(host,monkeypatch):
         AgentDecision('final','Tocando Coldplay.\n\nDetalhes da faixa:\n- Álbum: X\n\nFonte consultada:\nmcp:spotify:control_playback')])
     async def decide(self,*args,**kwargs):return next(steps)
     monkeypatch.setattr('therion.agent.ollama.OllamaAgentProvider.decide',decide)
-    result=instance.process_command('Toca Coldplay no Spotify')
+    result=instance.process_command('Quero ouvir Coldplay no Spotify')
     assert result.message.split('\n\nFontes consultadas:',1)[0]=='Tocando Coldplay.'
     assert 'Fonte consultada' not in result.message
+
+
+def _text(payload):
+    import json
+    return {'content':[{'type':'text','text':json.dumps(payload)}]}
+
+
+NO_DEVICE=lambda:ToolResult('failed',data={'reason':'no_active_device'},issue_key='mcp:spotify:control_playback',
+    message='Não aconteceu: o Spotify não está ativo em nenhum aparelho. Abra o aplicativo, dê play uma vez e repita.',side_effect_state='none')
+DEVICES=_text({'devices':[{'id':'eco','name':'Echo Show','type':'Speaker','is_active':False},{'id':'pc','name':'MARCUS','type':'Computer','is_active':False}]})
+
+
+def test_play_without_active_device_retries_on_the_pc(host):
+    """12/12 ao vivo: com o Spotify recém-aberto, "Retoma o Spotify" dava "nenhum aparelho ativo"."""
+    from therion.agent.contracts import ToolResult as Result
+    instance,seen=host
+    def control(arguments):
+        if 'device_id' not in arguments:return NO_DEVICE()
+        return Result('success',data=_text({'is_playing':True,'track':{'name':'Yellow','artist':'Coldplay'}}),side_effect_state='verified',resolves=('mcp:spotify:control_playback',))
+    instance._fixture_replies.update(mcp_spotify_control_playback=control,mcp_spotify_list_devices=lambda args:Result('success',data=DEVICES))
+    result=instance.process_command('Retoma o Spotify')
+    assert seen==[]
+    assert [row for row in instance._fixture_called if row[0]=='mcp_spotify_control_playback'][-1]==('mcp_spotify_control_playback',{'action':'play','device_id':'pc'})
+    assert result.status=='success' and result.message.split('\n\nFontes consultadas:',1)[0]=='Tocando Yellow de Coldplay.'
+
+
+def test_pause_without_active_device_only_explains(host):
+    instance,seen=host
+    instance._fixture_replies.update(mcp_spotify_control_playback=lambda args:NO_DEVICE())
+    result=instance.process_command('Para o Spotify')
+    assert len(instance._fixture_called)==1
+    assert result.message=='Não aconteceu: o Spotify não está ativo em nenhum aparelho. Abra o aplicativo, dê play uma vez e repita.'
+
+
+@pytest.mark.parametrize('phrase,query',[('Toca Coldplay no Spotify','coldplay'),('Toca a música Yellow','yellow'),
+    ('Coloca músicas do Coldplay no Spotify','coldplay')])
+def test_play_by_name_searches_once_and_plays(host,phrase,query):
+    """12/12 ao vivo: "Toca Coldplay" buscou 3 vezes pelo modelo e estourou o contexto sem tocar nada."""
+    from therion.agent.contracts import ToolResult as Result
+    instance,seen=host
+    items=[{'name':'Yellow','id':'t1','artist':'Coldplay'},{'name':'Fix You','id':'t2','artist':'Coldplay'}]
+    instance._fixture_replies.update(mcp_spotify_search_music=lambda args:Result('success',data=_text({'items':items,'total':2,'limit':5,'offset':0})))
+    result=instance.process_command(phrase)
+    assert seen==[]
+    assert instance._fixture_called==[('mcp_spotify_search_music',{'query':query,'limit':5}),
+        ('mcp_spotify_control_playback',{'action':'play','track_ids':['t1','t2']})]
+    assert result.message.split('\n\nFontes consultadas:',1)[0]=='Tocando Yellow de Coldplay.'
+
+
+def test_play_by_name_without_results(host):
+    from therion.agent.contracts import ToolResult as Result
+    instance,seen=host
+    instance._fixture_replies.update(mcp_spotify_search_music=lambda args:Result('success',data=_text({'items':[],'total':0,'limit':5,'offset':0})))
+    result=instance.process_command('Toca Xyzabc no Spotify')
+    assert result.message.split('\n\nFontes consultadas:',1)[0]=='Não achei xyzabc no Spotify.'
+    assert [row[0] for row in instance._fixture_called]==['mcp_spotify_search_music']
+
+
+@pytest.mark.parametrize('phrase',['Coloca Coldplay na fila do Spotify','Toca a próxima música'])
+def test_queue_and_next_are_not_searches(host,phrase):
+    from therion.integrations.mcp_tools import music_order
+    assert 'query' not in (music_order(phrase) or {})

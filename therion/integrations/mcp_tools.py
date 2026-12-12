@@ -35,7 +35,19 @@ def music_order(command):
         if not found:continue
         if action!='volume':return {'action':action}
         if int(found.group(1))<=100:return {'action':'volume','volume_percent':int(found.group(1))}
+    # 12/12 ao vivo: "Toca Coldplay" pelo modelo buscou 3 vezes e estourou o contexto. Uma busca e toca.
+    found=PLAY_BY_NAME.fullmatch(text)
+    if found and not NOT_A_NAME.search(found.group(1)):return {'action':'play','query':found.group(1)}
     return None
+
+
+PLAY_BY_NAME=re.compile(r'(?:toca|toque|tocar|coloca|bota|poe)\s+(?:(?:a|as|uma)\s+)?(?:musicas?\s+(?:(?:do|da|de|dos|das)\s+)?)?(.+?)(?:\s+(?:no|pelo)\s+spotify)?')
+NOT_A_NAME=re.compile(r'\b(?:fila|playlists?|proxima|anterior|volume)\b|^(?:a\s+|o\s+)?(?:musica|som|spotify)$')
+
+
+REFUSALS={'no_active_device':'Não aconteceu: o Spotify não está ativo em nenhum aparelho. Abra o aplicativo, dê play uma vez e repita.',
+    'playback_restricted':'Não aconteceu: o Spotify recusou essa ação agora (restrição da música ou do aparelho).',
+    'premium_required':'Não aconteceu: essa ação precisa do Spotify Premium.'}
 
 
 RELATIVE_VOLUME=re.compile(r'(?:aumenta|abaixa|diminui|sobe|baixa)\s+(?:o\s+)?(?:volume|som)\b.*')
@@ -89,7 +101,12 @@ def register_mcp_tools(registry,host):
                 if text.startswith(TOOL_FAILED):
                     # O servidor respondeu que falhou (isError): falha clara, sem trava. Rede/prazo continuam incertos.
                     detail=text[len(TOOL_FAILED):].strip(': ')
-                    return ToolResult('failed',message='Não aconteceu no '+server['id']+(': '+detail if detail else '.'),side_effect_state='none')
+                    reason=(re.findall(r'\[([a-z_]+)\]',detail) or [''])[-1]
+                    if reason not in REFUSALS:   # 12/12 ao vivo: o erro vinha cru, em inglês e com URL
+                        detail=re.sub(r'^Error executing tool \w+:\s*','',detail)
+                        detail=' '.join(re.sub(r'\s*-?\s*https?://\S+|\s*\[[a-z_]+\]','',detail).split())[:160]
+                    return ToolResult('failed',data={'reason':reason} if reason else None,issue_key=name,
+                        message=REFUSALS.get(reason) or 'Não aconteceu no '+server['id']+(': '+detail if detail else '.'),side_effect_state='none')
                 return ToolResult('uncertain',message='Não confirmei a ação no '+server['id']+'. Confira antes de repetir.',side_effect_state='uncertain')
             async def read(arguments,token):
                 data=await cooperative_call(worker.call,'call',{'name':spec['name'],'arguments':arguments},token,token=token)
@@ -100,7 +117,8 @@ def register_mcp_tools(registry,host):
                 try:data=await cooperative_call(worker.call,'call',{'name':spec['name'],'arguments':arguments},token,token=token)
                 except Cancelled:raise
                 except Exception as error:return failed(error)
-                return ToolResult('success',data=data,evidence=evidence(data),side_effect_state='verified')
+                # Sucesso depois de uma recusa da mesma ferramenta (ex.: repetir no PC) resolve a falha do turno.
+                return ToolResult('success',data=data,evidence=evidence(data),side_effect_state='verified',resolves=(name,))
             async def confirm(arguments,token):
                 def execute(frozen,cancel):
                     try:data=worker.call('call',{'name':spec['name'],'arguments':frozen},cancel)

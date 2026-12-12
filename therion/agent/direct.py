@@ -117,39 +117,81 @@ class ExplicitSearchProvider:
 
 
 class ExplicitMusicProvider:
-    """Ordem simples de música (pausa, toca, próxima, volume): ação direta, resposta de uma frase."""
+    """Ordem simples de música (pausa, toca, toca <nome>, próxima, volume): ação direta, resposta de uma frase.
+
+    "Toca <nome>" faz uma busca e toca o resultado. Sem aparelho ativo, um "tocar" tenta de novo
+    no aparelho listado (de preferência o computador), uma vez.
+    """
     model_free = True
 
     def __init__(self, tool, arguments):
         self.tool = tool
-        self.arguments = arguments
-        self.called = False
+        self.prefix = tool[:-len('control_playback')]
+        self.query = arguments.get('query')
+        self.arguments = {key: value for key, value in arguments.items() if key != 'query'}
+        self.step = 'search' if self.query else 'control'
+        self.found = ''
         self.usage = {}
 
     @staticmethod
-    def _track(data):
+    def _payload(data):
         try:
-            state = json.loads(data['content'][0]['text'])
-            return state['track']['name'] + ' de ' + state['track']['artist']
+            return json.loads(data['content'][0]['text'])
         except (KeyError, IndexError, TypeError, ValueError):
+            return {}
+
+    @staticmethod
+    def _track(item):
+        try:
+            return item['name'] + ' de ' + item['artist']
+        except (KeyError, TypeError):
             return ''
 
     async def decide(self, messages, tools, budget, token, emit):
         token.check()
-        if not self.called:
-            self.called = True
-            return AgentDecision('tools', calls=(ToolCall(self.tool, self.arguments),))
         observation = next((json.loads(row['content']) for row in reversed(messages) if row.get('role') == 'tool'), None)
+        step, self.step = self.step, None
+        if step == 'search' and observation is None:
+            self.step = 'found'
+            return AgentDecision('tools', calls=(ToolCall(self.prefix + 'search_music', {'query': self.query, 'limit': 5}),))
+        if step == 'control' and observation is None:
+            self.step = 'done'
+            return AgentDecision('tools', calls=(ToolCall(self.tool, self.arguments),))
         if observation is None:
             raise AgentError('Não recebi resultado do Spotify. Não repeti a ação.')
+        if step == 'found':
+            if observation.get('status') != 'success':
+                return AgentDecision('final', observation.get('message') or 'Não consegui buscar no Spotify.')
+            items = [item for item in self._payload(observation.get('data')).get('items') or [] if isinstance(item, dict) and item.get('id')]
+            if not items:
+                return AgentDecision('final', f'Não achei {self.query} no Spotify.')
+            self.found = self._track(items[0])
+            self.arguments = {'action': 'play', 'track_ids': [item['id'] for item in items]}
+            self.step = 'done'
+            return AgentDecision('tools', calls=(ToolCall(self.tool, self.arguments),))
+        if step == 'load':
+            self.step = 'devices'
+            return AgentDecision('tools', calls=(ToolCall(self.prefix + 'list_devices', {}),))
+        if step == 'devices':
+            devices = [row for row in self._payload(observation.get('data')).get('devices') or [] if isinstance(row, dict) and row.get('id')]
+            if observation.get('status') != 'success' or not devices:
+                return AgentDecision('final', 'Não aconteceu: nenhum aparelho com o Spotify aberto. Abra o aplicativo e repita.')
+            device = next((row for row in devices if row.get('type') == 'Computer'), devices[0])
+            self.step = 'retried'
+            return AgentDecision('tools', calls=(ToolCall(self.tool, dict(self.arguments, device_id=device['id'])),))
         if observation.get('status') != 'success':
+            reason = (observation.get('data') or {}).get('reason') if isinstance(observation.get('data'), dict) else None
+            if step == 'done' and reason == 'no_active_device' and self.arguments['action'] == 'play':
+                self.step = 'load'
+                return AgentDecision('tools', calls=(ToolCall('load_tools', {'names': [self.prefix + 'list_devices', self.tool]}),))
             return AgentDecision('final', observation.get('message') or 'Não aconteceu.')
         action = self.arguments['action']
         if action == 'pause':
             return AgentDecision('final', 'Pausei.')
         if action == 'volume':
             return AgentDecision('final', f"Volume em {self.arguments['volume_percent']}%.")
-        track = self._track(observation.get('data'))
+        # Depois de tocar o resultado da busca, o estado do Spotify pode ainda mostrar a faixa anterior.
+        track = self.found or self._track(self._payload(observation.get('data')).get('track'))
         if track:
             return AgentDecision('final', 'Tocando ' + track + '.')
         return AgentDecision('final', {'play': 'Tocando.', 'next': 'Pulei para a próxima.', 'previous': 'Voltei para a anterior.'}[action])
