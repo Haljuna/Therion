@@ -193,10 +193,14 @@ class AgentRuntime:
                         if result.status!='success':issues.add(result.issue_key or 'call:'+call.id)
                         else:issues.difference_update(result.resolves)
                     failed=bool(issues)
-                    substantive=[row for call,row in results if row.status=='success' and call.name not in {'tool_catalog','load_tools','ask_user'}]
+                    substantive_calls=[(call,row) for call,row in results if row.status=='success' and call.name not in {'tool_catalog','load_tools','ask_user'}]
+                    substantive=[row for _,row in substantive_calls]
                     if failed and not substantive:
                         limitations='\n'.join(call.name+': '+(row.message or row.status) for call,row in results if row.status!='success')
                         failed_calls=[call.name for call,row in results if row.status!='success']
+                        if all(name.startswith('mcp_') and getattr(self.registry._tools.get(name),'effect','')=='write' for name in failed_calls):
+                            # Ação de serviço que o servidor recusou: a fala é só o motivo ("Não aconteceu no spotify: …").
+                            return finish('partial','\n'.join(row.message or row.status for call,row in results if row.status!='success'))
                         header=('Não consegui preparar a ação.' if all(name.startswith('prepare_') for name in failed_calls) else
                                 'Não consegui verificar os dados solicitados. Falha ou indisponibilidade não significa resultado vazio.')
                         return finish('partial',header+'\n'+limitations)
@@ -205,7 +209,9 @@ class AgentRuntime:
                         return finish('uncertain', 'Há uma operação pendente ou incerta. Não confirmei a conclusão. ' + decision.message)
                     footer='\n\nFontes consultadas:\n'+'\n'.join(identifier+' — '+str(source) for identifier,source in list(sources.items())[:10]) if sources else ''
                     # O rodapé é do runtime; um rodapé copiado pelo modelo (ao repetir a resposta) sai.
-                    body=decision.message.split('\n\nFontes consultadas:\n',1)[0] if footer else decision.message
+                    body=re.split(r'\n\n(?:> ?)?Fontes? consultadas?:',decision.message,maxsplit=1)[0] if footer or substantive else decision.message
+                    if substantive and all(call.name.startswith('mcp_') and getattr(self.registry._tools.get(call.name),'effect','')=='write' for call,_ in substantive_calls):
+                        body=body.strip().split('\n\n',1)[0]   # 12/12: tocar/pausar vinha com "Detalhes da faixa" e lista; fica a primeira frase-parágrafo
                     return finish('partial' if failed else 'completed', body+footer)
                 fingerprint = tuple(call.fingerprint for call in decision.calls)
                 duplicates = duplicates + 1 if fingerprint == previous else 0
