@@ -31,7 +31,9 @@ for line in sys.stdin:
   open({str(counter)!r},'a').write('x')
   action=row['params']['arguments']['action']
   if action=='morre':sys.exit()
-  result={{'content':[{{'type':'text','text':'feito '+action}}],'isError':action=='falha'}}
+  text={{'semaparelho':'Error executing tool act: No active Spotify device found (spotify reason: NO_ACTIVE_DEVICE) [no_active_device]',
+   'sumiu':'Error executing tool act: Spotify API error: http status: 404, code: -1 - https://api.spotify.com/v1/me/player/pause:\\n Not found., reason: None [unknown_error]'}}.get(action,'feito '+action)
+  result={{'content':[{{'type':'text','text':text}}],'isError':action in ('falha','semaparelho','sumiu')}}
  print(json.dumps({{'jsonrpc':'2.0','id':row['id'],'result':result}}),flush=True)
 ''',encoding='utf-8')
     def build(effect):
@@ -139,3 +141,24 @@ def test_failure_before_call_is_unavailable(setup,effect):
     assert result.status=='unavailable' and result.side_effect_state=='none'
     assert 'segredos' in result.message
     assert calls()==0
+
+
+def test_known_spotify_refusal_is_said_in_portuguese(setup):
+    """12/12 ao vivo: "No active Spotify device found ... [no_active_device]" aparecia cru, em inglês."""
+    make,calls=setup;_,registry,_=make('write')
+    _,result=run(registry,'semaparelho')
+    assert result.status=='failed' and result.data=={'reason':'no_active_device'}
+    assert result.message=='Não aconteceu: o Spotify não está ativo em nenhum aparelho. Abra o aplicativo, dê play uma vez e repita.'
+
+
+def test_unknown_refusal_is_short_and_without_url(setup):
+    make,calls=setup;_,registry,_=make('write')
+    _,result=run(registry,'sumiu')
+    assert result.message.startswith('Não aconteceu no demo: ')
+    assert 'https' not in result.message and 'Error executing tool' not in result.message and len(result.message)<220
+
+
+def test_later_success_of_same_tool_resolves_the_failure(setup):
+    make,calls=setup;_,registry,_=make('write')
+    _,failed=run(registry,'falha');_,ok=run(registry,'pausa')
+    assert failed.issue_key and failed.issue_key in ok.resolves
