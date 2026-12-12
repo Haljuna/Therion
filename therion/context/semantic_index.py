@@ -90,7 +90,7 @@ def bm25(query_tokens, docs_tokens, k1=1.5, b=0.75):
 
 
 def ollama_embed(base_url, texts, timeout=120):
-    body = json.dumps({'model': MODEL, 'input': texts, 'keep_alive': '2m'}).encode()
+    body = json.dumps({'model': MODEL, 'input': texts, 'keep_alive': '15m'}).encode()
     req = urllib.request.Request(base_url.rstrip('/') + '/api/embed', body, {'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.load(resp)['embeddings']
@@ -132,6 +132,11 @@ class SemanticIndex:
                 if name.lower().endswith('.md'):
                     full = os.path.join(dirpath, name)
                     yield os.path.relpath(full, self.vault_root).replace('\\', '/'), full
+
+    def warm(self):
+        """Mantém o modelo de vetor carregado (a 1a carga do HD passava do prazo de 30 s da busca). Nada no modo de jogo."""
+        if not paused():
+            self._embed(['.'])
 
     def refresh(self, cancel_check=None):
         """Indexa só o que mudou. Devolve quantas notas foram (re)lidas."""
