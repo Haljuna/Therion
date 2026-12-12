@@ -86,3 +86,17 @@ def test_topic_answer_without_calling_the_service_is_not_accepted(host):
     result=instance.process_command('Próxima música')
     assert len(seen)==2   # uma correção pedindo a ferramenta
     assert result.status!='success' and 'spotify' in result.message.casefold() and 'ok' not in result.message
+
+
+@pytest.mark.parametrize('phrase',['Marca na agenda a próxima consulta amanhã às 10h','Cria um evento pausa para o café amanhã às 15h'])
+def test_calendar_with_music_word_stays_calendar(host,phrase):
+    """12/12: "próxima", "pausa", "álbum" e "volume" derrubavam o pedido de agenda quando o MCP estava ligado."""
+    instance,seen=host
+    instance.process_command(phrase)
+    assert seen==[]   # foi pela agenda, não pelo modelo com ferramentas de música
+
+
+def test_playlist_is_not_a_calendar_event(host):
+    instance,seen=host
+    instance.process_command('Cria uma playlist chamada treino amanhã')
+    assert seen and 'mcp_spotify_create_playlist' in seen[0]

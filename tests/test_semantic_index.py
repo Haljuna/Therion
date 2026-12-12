@@ -152,3 +152,13 @@ def test_bm25_prefers_rare_word():
     docs = [['loja', 'ouro'], ['loja', 'motor'], ['loja', 'loja', 'loja']]
     scores = semantic_index.bm25(['loja', 'ouro'], docs)
     assert scores.index(max(scores)) == 0
+
+
+def test_warm_keeps_model_loaded_but_not_during_game(vault, tmp_path):
+    """12/12: sem o modelo de vetor carregado, a 1a busca levava 25-32 s e passava do prazo de 30 s do search_notes."""
+    index = make(vault, tmp_path)
+    index.warm()
+    assert calls == [1]
+    semantic_index.pause()
+    index.warm()
+    assert calls == [1]

@@ -699,6 +699,7 @@ class MainWindow(QMainWindow):
         def loop():
             while not stop.is_set():
                 try:
+                    index.warm()   # a cada 10 min, com keep_alive de 15 min: carregado enquanto o Therion está aberto
                     index.refresh(cancel_check=cancel)
                 except Exception:
                     pass   # Ollama fora do ar: tenta de novo na próxima volta

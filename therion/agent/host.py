@@ -417,9 +417,9 @@ class AgentSupport:
             # Ativar o runtime não pode ocultá-los nem conceder leitura nova.
             return None
         legacy_intent=self._voice_opening_review(syntax.command,self.intent_recognizer.parse(syntax.command))
-        from therion.integrations.mcp_tools import mcp_topic,mcp_topic_tools
-        if legacy_intent is not None and legacy_intent.action=='criar evento calendário' and config.get('mcp_enabled') is True and mcp_topic(syntax.command):
-            legacy_intent=None  # "cria uma playlist" não é compromisso da agenda.
+        from therion.integrations.mcp_tools import mcp_topic_tools
+        if legacy_intent is not None and legacy_intent.action=='criar evento calendário' and config.get('mcp_enabled') is True and re.search(r'\bplaylists?\b',syntax.command,re.I):
+            legacy_intent=None  # "cria uma playlist" não é compromisso da agenda; "próxima consulta" continua sendo.
         if self._calendar_followup_request(syntax.command) is not None:
             return None
         self._calendar_query_context = None

@@ -22,11 +22,6 @@ RELATIVE_VOLUME=re.compile(r'(?:aumenta|abaixa|diminui|sobe|baixa)\s+(?:o\s+)?(?
 TRANSFER=re.compile(r'\b(?:transfere|transferir|passa|muda|joga)\b.*\b(?:para|pro|pra)\b')
 
 
-def mcp_topic(command):
-    from therion.context.language import control
-    return any(pattern.search(control(command)) for pattern,_ in TOPICS)
-
-
 def mcp_topic_tools(command,names):
     from therion.context.language import control
     text=control(command).strip(' .!?');found=set()
