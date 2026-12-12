@@ -30,21 +30,29 @@ MAX_AUDIO_BYTES = 6 * 1024 * 1024
 MAX_SECONDS = 120
 RATE = '+12%'  # escolhida pelo usuário em 2026-11-16: fala menos pausada
 PITCH = '-8Hz'  # amostra "E" escolhida em 2026-11-16 (F:\Therion\tts-tests\edge\amostras)
-RETRY_PAUSE = 0.4  # 12/12: o serviço às vezes não devolve áudio; uma segunda tentativa resolve
+RETRY_PAUSES = (0.4, 1.5)  # 12/12: o serviço às vezes não devolve áudio; 0,4 s sozinho não bastou ao vivo (18:31-18:33)
 
 
-async def download_with_retry(text, voice, communicate):
-    try:
-        return await asyncio.wait_for(download_audio(text, voice, communicate), timeout=40)
-    except ValueError as error:
-        if str(error) == 'Entrada de síntese inválida.':
+async def download_with_retry(text, voice, communicate, tries=None):
+    """Até 3 tentativas; `tries` recebe a duração de cada uma (vai para o log de falhas, sem o texto)."""
+    tries = [] if tries is None else tries
+    for pause in (*RETRY_PAUSES, None):
+        started = time.perf_counter()
+        try:
+            return await asyncio.wait_for(download_audio(text, voice, communicate), timeout=40)
+        except ValueError as error:
+            if str(error) == 'Entrada de síntese inválida.':
+                raise
+            if pause is None:
+                raise
+        except asyncio.TimeoutError:
             raise
-    except asyncio.TimeoutError:
-        raise
-    except Exception:
-        pass
-    await asyncio.sleep(RETRY_PAUSE)
-    return await asyncio.wait_for(download_audio(text, voice, communicate), timeout=40)
+        except Exception:
+            if pause is None:
+                raise
+        finally:
+            tries.append(round(time.perf_counter() - started, 1))
+        await asyncio.sleep(pause)
 
 
 def trim_silence(pcm, threshold=300, before=0.05, after=0.30):
@@ -113,7 +121,12 @@ async def synthesize(request, voice, communicate, emit):
     for index, part in enumerate(parts):
         started = time.perf_counter()
         # 03/12 ao vivo: sem isso o Edge lia "asterisco asterisco" do negrito (o Kokoro já limpava).
-        content = await download_with_retry(phrase_for_speech(part), voice, communicate)
+        spoken, tries = phrase_for_speech(part), []
+        try:
+            content = await download_with_retry(spoken, voice, communicate, tries)
+        except Exception as error:
+            error.details = {'part': index + 1, 'parts': len(parts), 'chars': len(spoken), 'tries': tries}
+            raise
         output = base if index == 0 else base.with_name(f'{base.stem}-{index}{base.suffix}')
         duration = decode_wav(content, output)
         emit({'event': 'audio', 'id': request.get('id'), 'part': index,
@@ -159,7 +172,8 @@ def main():
             except Exception as error:
                 # Não incluir texto, credenciais ou resposta remota nos logs.
                 emit({'event': 'error', 'id': request.get('id') if isinstance(request, dict) else None,
-                      'code': 'online_synthesis_unavailable','failure_type':type(error).__name__})
+                      'code': 'online_synthesis_unavailable','failure_type':type(error).__name__,
+                      **getattr(error, 'details', {})})
     return 0
 
 

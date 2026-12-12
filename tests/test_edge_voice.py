@@ -130,7 +130,7 @@ def test_edge_tries_each_part_once_more_before_failing(tmp_path,monkeypatch):
         return b'x'
     monkeypatch.setattr(edge_worker,'download_audio',flaky)
     monkeypatch.setattr(edge_worker,'decode_wav',lambda content,output:0.1)
-    monkeypatch.setattr(edge_worker,'RETRY_PAUSE',0)
+    monkeypatch.setattr(edge_worker,'RETRY_PAUSES',(0,0))
     sent=[]
     request={'text':'Hoje é sábado, 12/12/2026.','output':str(tmp_path/'speech.wav'),'id':1,'stream':True}
     asyncio.run(edge_worker.synthesize(request,edge_worker.VOICES[0],None,sent.append))
@@ -139,8 +139,9 @@ def test_edge_tries_each_part_once_more_before_failing(tmp_path,monkeypatch):
         calls.append(text);raise ValueError('O serviço não retornou áudio.')
     monkeypatch.setattr(edge_worker,'download_audio',broken)
     calls.clear()
-    with pytest.raises(ValueError):asyncio.run(edge_worker.synthesize(request,edge_worker.VOICES[0],None,sent.append))
-    assert len(calls)==2   # só uma tentativa a mais: não segura a conversa
+    with pytest.raises(ValueError) as failure:asyncio.run(edge_worker.synthesize(request,edge_worker.VOICES[0],None,sent.append))
+    assert len(calls)==3   # 12/12 18h: duas a mais (0,4 s e 1,5 s); uma só não bastou ao vivo
+    assert failure.value.details=={'part':1,'parts':1,'chars':len('Hoje é sábado, 12/12/2026.'),'tries':[0.0,0.0,0.0]}
 
 
 def test_voice_failure_type_is_written_to_the_local_log(tmp_path,monkeypatch):
@@ -149,6 +150,9 @@ def test_voice_failure_type_is_written_to_the_local_log(tmp_path,monkeypatch):
     log_voice_failure({'event':'error','code':'online_synthesis_unavailable','failure_type':'NoAudioReceived','text':'segredo'})
     line=(tmp_path/'Therion'/'voice'/'falhas-de-voz.log').read_text(encoding='utf-8')
     assert 'NoAudioReceived' in line and 'online_synthesis_unavailable' in line and 'segredo' not in line
+    log_voice_failure({'event':'error','failure_type':'NoAudioReceived','part':2,'parts':3,'chars':80,'tries':[1.1,0.9,1.0]})
+    line=(tmp_path/'Therion'/'voice'/'falhas-de-voz.log').read_text(encoding='utf-8').splitlines()[-1]
+    assert 'trecho 2/3' in line and '80 letras' in line and '[1.1, 0.9, 1.0]' in line
 
 
 def test_edge_does_not_read_markdown_asterisks(tmp_path,monkeypatch):

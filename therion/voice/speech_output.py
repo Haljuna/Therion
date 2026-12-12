@@ -17,7 +17,8 @@ def log_voice_failure(message):
     try:
         folder = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'Therion' / 'voice'
         folder.mkdir(parents=True, exist_ok=True)
-        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} · {message.get('event')} · {message.get('code', '')} · {message.get('failure_type', '')}\n"
+        line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')} · {message.get('event')} · {message.get('code', '')} · {message.get('failure_type', '')}"
+            + (f" · trecho {message['part']}/{message.get('parts')} · {message.get('chars')} letras · tentativas {message.get('tries')}" if 'part' in message else '') + "\n")
         with open(folder / 'falhas-de-voz.log', 'a', encoding='utf-8') as log:
             log.write(line)
     except OSError:
