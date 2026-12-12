@@ -22,6 +22,10 @@ def _phrase(text):
 
 def phrase_for_speech(text):
     """Protege literais técnicos; nunca interpreta nem executa seu conteúdo."""
+    # 12/12 ao vivo: a voz lia "Fonte: … (versão: <hash>)" e o ID da playlist. Ficam só na tela.
+    text = re.sub(r'(?im)^[ \t>]*\*{0,2}fontes?\*{0,2}:.*$', '', text)
+    text = re.sub(r'\s*\((?:nota|note):\d+\)|\s*\[note:\d+\]', '', text)
+    text = re.sub(r'\s*\bID:\s*[A-Za-z0-9]{16,}\.?|\b[0-9a-f]{32,}\b', '', text)
     parts=[];start=0
     for match in _LITERAL.finditer(text):
         parts.append(_phrase(text[start:match.start()]))
