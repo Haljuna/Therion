@@ -45,6 +45,7 @@ def validate_schema(schema,depth=0):
 REQUIRED={'id','command','args','pinned_files','tools'}
 EFFECTS={'read','write','confirm'}
 PRE_CALL='Ação MCP não iniciada: '  # erro antes de tools/call: nada aconteceu no servidor
+TOOL_FAILED='A ferramenta MCP informou falha'  # o servidor respondeu isError: resposta clara, não incerta
 REPO=Path(__file__).resolve().parents[2]
 
 
@@ -189,7 +190,7 @@ class MCPSession:
             result=self._request('tools/call',{'name':tool['name'],'arguments':args['arguments']})
             if result.get('isError') is True:
                 detail=' '.join(item.get('text','') for item in result.get('content') or [] if isinstance(item,dict) and isinstance(item.get('text'),str)).strip()
-                raise OSError('A ferramenta MCP informou falha'+(': '+detail[:300] if detail else '')+'; resultado não confirmado.')
+                raise OSError(TOOL_FAILED+(': '+detail[:300] if detail else ''))
             if not isinstance(result.get('content'),list) or any(not isinstance(item,dict) or item.get('type')!='text' or not isinstance(item.get('text'),str) for item in result['content']):
                 raise ValueError('Somente conteúdo textual MCP é suportado nesta entrega.')
             if len(json.dumps(result.get('content'),ensure_ascii=False).encode('utf-8'))>15000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')

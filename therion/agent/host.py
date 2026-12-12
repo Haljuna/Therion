@@ -572,6 +572,12 @@ class AgentSupport:
                                   {'search_notes','read_source'} if grounded_kind else
                                   {'web_search','web_read_source'} if web_topic_followup else initial_tools(syntax.command)|topic_tools)
         registry.grounding=frozenset(topic_tools)
+        from therion.integrations.mcp_tools import music_order
+        controls=[name for name in topic_tools if name.endswith('_control_playback')]
+        music_args=music_order(syntax.command) if self._agent_provider is None and len(controls)==1 else None
+        if music_args:
+            from .direct import ExplicitMusicProvider
+            provider=ExplicitMusicProvider(controls[0],music_args)
         pending = []
 
         async def existing_action(arguments, token):

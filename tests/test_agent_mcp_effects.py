@@ -30,6 +30,7 @@ for line in sys.stdin:
  elif method=='tools/call':
   open({str(counter)!r},'a').write('x')
   action=row['params']['arguments']['action']
+  if action=='morre':sys.exit()
   result={{'content':[{{'type':'text','text':'feito '+action}}],'isError':action=='falha'}}
  print(json.dumps({{'jsonrpc':'2.0','id':row['id'],'result':result}}),flush=True)
 ''',encoding='utf-8')
@@ -64,12 +65,31 @@ def test_write_tool_runs_once(setup):
     assert calls()==1
 
 
-def test_write_failure_is_uncertain(setup):
+def test_write_failure_reported_by_server_is_failed(setup):
+    """12/12 ao vivo: o Spotify respondeu isError (400 Invalid track uri) e a trava de incerteza bloqueou as tentativas seguintes."""
     make,calls=setup;_,registry,_=make('write')
     _,result=run(registry,'falha')
-    assert result.status=='uncertain' and result.side_effect_state=='uncertain'
-    assert 'feito falha' in result.message   # 12/12: o motivo do servidor (ex.: sem aparelho ativo) chega ao usuário
+    assert result.status=='failed' and result.side_effect_state=='none'
+    assert 'Não aconteceu' in result.message
+    assert 'feito falha' in result.message   # o motivo do servidor (ex.: sem aparelho ativo) chega ao usuário
     assert calls()==1
+
+
+def test_write_without_answer_stays_uncertain(setup):
+    make,calls=setup;_,registry,_=make('write')
+    _,result=run(registry,'morre')
+    assert result.status=='uncertain' and result.side_effect_state=='uncertain'
+    assert calls()==1
+
+
+def test_server_failure_does_not_lock_next_attempt(setup,tmp_path):
+    from therion.agent.store import SessionStore
+    make,calls=setup;_,registry,_=make('write')
+    store=SessionStore(tmp_path/'receipts.sqlite3')
+    call=ToolCall('mcp_demo_act',{'action':'falha'})
+    _,result=run(registry,'falha')
+    store.begin(call,'s','t','write');store.finish(call.id,result.status)
+    store.begin(ToolCall('mcp_demo_act',{'action':'falha'}),'s','t2','write')   # não levanta "Operação anterior incerta"
 
 
 def test_confirm_does_not_call_before_approval(setup):

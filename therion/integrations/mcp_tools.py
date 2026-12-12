@@ -5,7 +5,7 @@ import re
 from therion.agent.contracts import Cancelled,ToolSpec,ToolResult
 from therion.agent.execution import cooperative_call
 from therion.agent.proposals import fingerprint
-from .mcp import PRE_CALL,read_secrets,validate_registry,verify_pins
+from .mcp import PRE_CALL,TOOL_FAILED,read_secrets,validate_registry,verify_pins
 from .rpc import OwnedWorker
 
 
@@ -18,6 +18,26 @@ MUSIC_NOUN=r'(?:\s+(?:a\s+|o\s+)?(?:musica|som|spotify))?'
 ORDER=re.compile(r'(?:continua|continue|retoma|retome|despausa|toca|play)\s+(?:a\s+|o\s+)?(?:musica|som|spotify)'
     r'|(?:pausa|pauza|pause|para)'+MUSIC_NOUN+r'|(?:proxima|pula|avanca)\b.*|(?:volta\s+(?:a\s+)?)?(?:musica\s+)?anterior'
     r'|volume\b.*')
+# 12/12 ao vivo: com "para o Spotify" o 4B mandava play com faixa inventada. Ordem simples vira a ação, sem o modelo.
+DIRECT=((re.compile(r'(?:pausa|pauza|pause|para)'+MUSIC_NOUN),'pause'),
+    (re.compile(r'(?:continua|continue|retoma|retome|despausa|toca|play)\s+(?:a\s+|o\s+)?(?:musica|som|spotify)'),'play'),
+    (re.compile(r'(?:proxima|pula|avanca)(?:\s+(?:a\s+|essa\s+)?(?:musica|faixa))?'),'next'),
+    (re.compile(r'(?:volta\s+(?:a\s+)?)?(?:musica\s+)?anterior'),'previous'),
+    (re.compile(r'volume\s+(?:em\s+|para\s+|no\s+)?(\d{1,3})(?:\s*%|\s+por\s*cento)?'),'volume'))
+
+
+def music_order(command):
+    """Argumentos de control_playback para ordem simples; None manda o pedido ao modelo."""
+    from therion.context.language import control
+    text=control(command).strip(' .!?')
+    for pattern,action in DIRECT:
+        found=pattern.fullmatch(text)
+        if not found:continue
+        if action!='volume':return {'action':action}
+        if int(found.group(1))<=100:return {'action':'volume','volume_percent':int(found.group(1))}
+    return None
+
+
 RELATIVE_VOLUME=re.compile(r'(?:aumenta|abaixa|diminui|sobe|baixa)\s+(?:o\s+)?(?:volume|som)\b.*')
 TRANSFER=re.compile(r'\b(?:transfere|transferir|passa|muda|joga)\b.*\b(?:para|pro|pra)\b')
 
@@ -66,8 +86,11 @@ def register_mcp_tools(registry,host):
                 text=str(error)
                 if text.startswith(PRE_CALL):
                     return ToolResult('unavailable',message=server['id']+' indisponível; nada foi feito. '+text[len(PRE_CALL):],side_effect_state='none')
-                detail=text.split('informou falha: ',1)[1].rsplit('; resultado',1)[0] if 'informou falha: ' in text else ''
-                return ToolResult('uncertain',message='Não confirmei a ação no '+server['id']+(' ('+detail+')' if detail else '')+'. Confira antes de repetir.',side_effect_state='uncertain')
+                if text.startswith(TOOL_FAILED):
+                    # O servidor respondeu que falhou (isError): falha clara, sem trava. Rede/prazo continuam incertos.
+                    detail=text[len(TOOL_FAILED):].strip(': ')
+                    return ToolResult('failed',message='Não aconteceu no '+server['id']+(': '+detail if detail else '.'),side_effect_state='none')
+                return ToolResult('uncertain',message='Não confirmei a ação no '+server['id']+'. Confira antes de repetir.',side_effect_state='uncertain')
             async def read(arguments,token):
                 data=await cooperative_call(worker.call,'call',{'name':spec['name'],'arguments':arguments},token,token=token)
                 token.check()

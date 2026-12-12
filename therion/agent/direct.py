@@ -114,3 +114,42 @@ class ExplicitSearchProvider:
             return AgentDecision('final', 'Resultados da busca no Segundo Cérebro:\n\n' + '\n'.join(lines)
                                  + '\n\nQual nota você quer consultar? A busca selecionou caminhos e trechos; ainda falta ler a nota escolhida.')
         raise AgentError('Não recebi o resultado da busca. Não repeti a operação.')
+
+
+class ExplicitMusicProvider:
+    """Ordem simples de música (pausa, toca, próxima, volume): ação direta, resposta de uma frase."""
+    model_free = True
+
+    def __init__(self, tool, arguments):
+        self.tool = tool
+        self.arguments = arguments
+        self.called = False
+        self.usage = {}
+
+    @staticmethod
+    def _track(data):
+        try:
+            state = json.loads(data['content'][0]['text'])
+            return state['track']['name'] + ' de ' + state['track']['artist']
+        except (KeyError, IndexError, TypeError, ValueError):
+            return ''
+
+    async def decide(self, messages, tools, budget, token, emit):
+        token.check()
+        if not self.called:
+            self.called = True
+            return AgentDecision('tools', calls=(ToolCall(self.tool, self.arguments),))
+        observation = next((json.loads(row['content']) for row in reversed(messages) if row.get('role') == 'tool'), None)
+        if observation is None:
+            raise AgentError('Não recebi resultado do Spotify. Não repeti a ação.')
+        if observation.get('status') != 'success':
+            return AgentDecision('final', observation.get('message') or 'Não aconteceu.')
+        action = self.arguments['action']
+        if action == 'pause':
+            return AgentDecision('final', 'Pausei.')
+        if action == 'volume':
+            return AgentDecision('final', f"Volume em {self.arguments['volume_percent']}%.")
+        track = self._track(observation.get('data'))
+        if track:
+            return AgentDecision('final', 'Tocando ' + track + '.')
+        return AgentDecision('final', {'play': 'Tocando.', 'next': 'Pulei para a próxima.', 'previous': 'Voltei para a anterior.'}[action])
