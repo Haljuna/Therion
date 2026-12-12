@@ -30,6 +30,21 @@ MAX_AUDIO_BYTES = 6 * 1024 * 1024
 MAX_SECONDS = 120
 RATE = '+12%'  # escolhida pelo usuário em 2026-11-16: fala menos pausada
 PITCH = '-8Hz'  # amostra "E" escolhida em 2026-11-16 (F:\Therion\tts-tests\edge\amostras)
+RETRY_PAUSE = 0.4  # 12/12: o serviço às vezes não devolve áudio; uma segunda tentativa resolve
+
+
+async def download_with_retry(text, voice, communicate):
+    try:
+        return await asyncio.wait_for(download_audio(text, voice, communicate), timeout=40)
+    except ValueError as error:
+        if str(error) == 'Entrada de síntese inválida.':
+            raise
+    except asyncio.TimeoutError:
+        raise
+    except Exception:
+        pass
+    await asyncio.sleep(RETRY_PAUSE)
+    return await asyncio.wait_for(download_audio(text, voice, communicate), timeout=40)
 
 
 def trim_silence(pcm, threshold=300, before=0.05, after=0.30):
@@ -98,7 +113,7 @@ async def synthesize(request, voice, communicate, emit):
     for index, part in enumerate(parts):
         started = time.perf_counter()
         # 03/12 ao vivo: sem isso o Edge lia "asterisco asterisco" do negrito (o Kokoro já limpava).
-        content = await asyncio.wait_for(download_audio(phrase_for_speech(part), voice, communicate), timeout=40)
+        content = await download_with_retry(phrase_for_speech(part), voice, communicate)
         output = base if index == 0 else base.with_name(f'{base.stem}-{index}{base.suffix}')
         duration = decode_wav(content, output)
         emit({'event': 'audio', 'id': request.get('id'), 'part': index,

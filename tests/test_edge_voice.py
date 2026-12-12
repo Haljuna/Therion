@@ -121,6 +121,36 @@ def test_voice_configuration_proposal_preserves_unrelated_settings(tmp_path):
     assert not disabled['tts']['enabled'] and not disabled['tts']['online_allowed']
 
 
+def test_edge_tries_each_part_once_more_before_failing(tmp_path,monkeypatch):
+    """12/12 ao vivo: "Hoje é sábado" ficou sem voz; a mesma frase funcionou em 40 tentativas depois (falha de rede passageira)."""
+    calls=[]
+    async def flaky(text,voice,communicate):
+        calls.append(text)
+        if len(calls)==1:raise ValueError('O serviço não retornou áudio.')
+        return b'x'
+    monkeypatch.setattr(edge_worker,'download_audio',flaky)
+    monkeypatch.setattr(edge_worker,'decode_wav',lambda content,output:0.1)
+    monkeypatch.setattr(edge_worker,'RETRY_PAUSE',0)
+    sent=[]
+    request={'text':'Hoje é sábado, 12/12/2026.','output':str(tmp_path/'speech.wav'),'id':1,'stream':True}
+    asyncio.run(edge_worker.synthesize(request,edge_worker.VOICES[0],None,sent.append))
+    assert len(calls)==2 and [m['event'] for m in sent]==['audio']
+    async def broken(text,voice,communicate):
+        calls.append(text);raise ValueError('O serviço não retornou áudio.')
+    monkeypatch.setattr(edge_worker,'download_audio',broken)
+    calls.clear()
+    with pytest.raises(ValueError):asyncio.run(edge_worker.synthesize(request,edge_worker.VOICES[0],None,sent.append))
+    assert len(calls)==2   # só uma tentativa a mais: não segura a conversa
+
+
+def test_voice_failure_type_is_written_to_the_local_log(tmp_path,monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path))
+    from therion.voice.speech_output import log_voice_failure
+    log_voice_failure({'event':'error','code':'online_synthesis_unavailable','failure_type':'NoAudioReceived','text':'segredo'})
+    line=(tmp_path/'Therion'/'voice'/'falhas-de-voz.log').read_text(encoding='utf-8')
+    assert 'NoAudioReceived' in line and 'online_synthesis_unavailable' in line and 'segredo' not in line
+
+
 def test_edge_does_not_read_markdown_asterisks(tmp_path,monkeypatch):
     """03/12 ao vivo: o Edge lia "asterisco asterisco clima"; o Kokoro já limpava, o Edge não."""
     sent=[]

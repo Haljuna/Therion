@@ -12,6 +12,18 @@ from PySide6.QtMultimedia import QSoundEffect
 from PySide6.QtCore import QProcess as NativeQProcess
 
 
+def log_voice_failure(message):
+    """12/12: "Não foi possível gerar a voz" sem pista da causa. Guarda só o código e o tipo do erro, nunca o texto."""
+    try:
+        folder = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'Therion' / 'voice'
+        folder.mkdir(parents=True, exist_ok=True)
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} · {message.get('event')} · {message.get('code', '')} · {message.get('failure_type', '')}\n"
+        with open(folder / 'falhas-de-voz.log', 'a', encoding='utf-8') as log:
+            log.write(line)
+    except OSError:
+        pass
+
+
 def _part_text(request, index):
     """Texto do trecho `index`, fatiado como os workers fatiam (chunk_speech). Sem saber: o texto todo."""
     text = (request or {}).get('text') or ''
@@ -339,6 +351,7 @@ class SpeechOutput(QObject):
         base = Path(self._pending['output'])
         output = base if index==0 else base.with_name(f'{base.stem}-{index}{base.suffix}')
         if message.get('event') != 'audio' or not output.is_file():
+            log_voice_failure(message if message.get('event') != 'audio' else {'event': 'audio', 'code': 'arquivo_ausente'})
             self.stop()
             self.failed.emit('Não foi possível gerar a voz. O texto continua disponível.')
             return
