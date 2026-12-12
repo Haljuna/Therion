@@ -2506,6 +2506,15 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 self._complete_task()
                 self._finalize_session_result(result)
                 return result
+            from therion.core.local_reports import game_mode_fragment
+            # 12/12 ao vivo: "Therion?" sozinho ia para a IA; "do modo de jogo" (sem o "sair") religava o modo.
+            fragment = ('Pois não?' if language_control(command) in {'therion', 'terion', 'eterion'}
+                        else 'Ligar ou desligar o modo de jogo?' if game_mode_fragment(command) else None)
+            if fragment is not None:
+                result = OrchestrationResult(status='clarification', message=fragment)
+                self._complete_task()
+                self._finalize_session_result(result)
+                return result
             if wake_off_request(command):
                 result = OrchestrationResult(status='success', ui_action='wake_off',
                     message='Tudo bem, parei de ouvir pelo nome até o senhor me abrir de novo.')

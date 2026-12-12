@@ -1838,6 +1838,10 @@ class MainWindow(QMainWindow):
             self._set_game_mode(on)
             if on and self._conversation_mode:
                 self._wake_end_after_reply = 'modo jogo'   # 24/11: no jogo o microfone fecha; o nome e o clique ainda chamam
+        elif getattr(self, '_game_forced', False) and self._conversation_mode and not self._wake_end_after_reply:
+            # 12/12 ao vivo: só a resposta que ligava o modo fechava o microfone; "e o dia" sem o nome,
+            # 12 s depois de outra resposta, ainda era aceito. No jogo, toda resposta fecha.
+            self._wake_end_after_reply = 'modo jogo'
         if result.ui_action=='wake_off':
             if getattr(self, '_wake', None) is None:
                 result=replace(result, message='A escuta pelo nome não está ligada agora.', speech_message=None)

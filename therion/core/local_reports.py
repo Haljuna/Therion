@@ -28,7 +28,7 @@ _GAME = r'(?:o |a )?m(?:od|ad|at)[oa]s? (?:de )?(?:jogo|julgo|julho|game)'  # o 
 # menos pergunta, negação, frase dupla com "e" (essa é da cleanup_then_game ou da IA) e verbo de desligar
 # que a _GAME_OFF não conheça ("encerro" nunca pode ligar).
 _OFF_STEM = r'(?:desl|desat|encerr|fech|paro |pare |termin|acab|cancel|apag|sai |saia |saio |sair |tir|chega)'   # "vai para" liga
-_GAME_ON = re.compile(r'(?:(?!(?:o que|como|qual|quando|onde|por ?que|porque|pra que|para que|sobre)\b)'
+_GAME_ON = re.compile(r'(?:(?!(?:o que|como|qual|quando|onde|por ?que|porque|pra que|para que|sobre|d[oa] m(?:od|ad|at)[oa]s?)\b)'
                       r'(?:(?!(?:e|nao|nunca|sem) |' + _OFF_STEM + r')[a-z]+ ){0,6}'
                       + _GAME + r'(?: (?:pra|para) mim| agora| ai| ja)*|vou jogar(?: agora)?)' + _POLITE)
 _GAME_OFF = re.compile(r'(?:(?:(?:pode|quero|vamos|vou|voce pode|da pra|consegue) )?'
@@ -64,6 +64,11 @@ def game_mode_request(command):
     if _GAME_OFF.fullmatch(text):
         return False
     return True if _GAME_ON.fullmatch(text) else None
+
+
+def game_mode_fragment(command):
+    """12/12: "do modo de jogo" (o Whisper cortou o verbo) não liga nem desliga: pergunta."""
+    return re.fullmatch(r'd[oa] ' + _GAME, control(command).rstrip('?!. ')) is not None
 
 
 def wake_off_request(command):

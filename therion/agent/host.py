@@ -399,8 +399,10 @@ class AgentSupport:
             return OrchestrationResult(status='clarification', message='Escopo inválido: ' + syntax.reason)
         from therion.context.conversation_frame import personal_request, capabilities_request, current_date_request, current_time_request, app_status_request,app_close_request,app_result_request,repeat_request
         from therion.core.screenshot import screenshot_request
-        from therion.core.local_reports import report_request, wake_off_request
+        from therion.core.local_reports import report_request, wake_off_request, game_mode_fragment
         from therion.core.pc_cleanup import wanted as cleanup_wanted
+        if game_mode_fragment(syntax.command) or control(syntax.command) in {'therion','terion','eterion'}:
+            return None   # 12/12: respostas locais curtas ("Pois não?", "Ligar ou desligar o modo de jogo?")
         from therion.core.voice_reminders import reminder_request
         from therion.core.focus import wanted as focus_wanted
         status_followup=self._catalog_status_followup(syntax.command)
