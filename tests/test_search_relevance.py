@@ -141,3 +141,13 @@ def test_root_redirected_outside_authorization_is_not_traversed(notes, tmp_path,
     trace = SearchTrace()
     assert reader.search_notes('prova', trace=trace) == []
     assert trace.used_roots == []
+
+
+def test_place_words_are_not_topic(notes):
+    """12/12 ao vivo: "ROAS de empate cofre" trazia notas sobre o cofre e escondia a nota do ROAS."""
+    root, add, reader = notes
+    add('Backup do cofre.md', '# Backup do cofre\nO cofre é copiado todo dia. Cofre, cofre.')
+    add('Meta Ads.md', '# Números do Meta Ads\nROAS de empate = 1 / margem.')
+    for query in ('ROAS de empate cofre', 'ROAS de empate no cofre', 'ROAS de empate no Segundo Cérebro'):
+        assert reader.search_notes(query, normalize_accents=True)[0].path == 'notas/Meta Ads.md'
+    assert reader.search_notes('cofre', normalize_accents=True)[0].path == 'notas/Backup do cofre.md'

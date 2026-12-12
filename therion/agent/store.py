@@ -183,7 +183,9 @@ class SessionStore:
             db.execute('BEGIN IMMEDIATE')
             if normalized and effect not in {'read','prepare'} and db.execute("SELECT 1 FROM receipts WHERE tool=? AND state IN ('running','uncertain') AND fingerprint NOT LIKE 'v2:%'",(call.name,)).fetchone():
                 raise ValueError('Há recibo antigo incerto desta operação; reconcilie antes de preparar nova tentativa.')
-            if effect not in {'read','prepare'} and db.execute('SELECT 1 FROM receipts WHERE fingerprint=? AND state IN (\'running\',\'uncertain\')', (fingerprint,)).fetchone():
+            # Ação livre de MCP (tocar, pausar, pular): incerteza segura a repetição só por 2 min.
+            # 12/12: um "tocar" incerto de 04/12 bloqueava todo "toca música" para sempre.
+            if effect not in {'read','prepare'} and db.execute("SELECT 1 FROM receipts WHERE fingerprint=? AND state IN ('running','uncertain') AND NOT (effect='write' AND tool LIKE 'mcp\\_%' ESCAPE '\\' AND created<?)", (fingerprint,self.clock()-120)).fetchone():
                 raise ValueError('Operação anterior incerta; não repeti o efeito.')
             db.execute('INSERT INTO receipts(call_id,session,turn_id,tool,fingerprint,effect,state,created) VALUES (?,?,?,?,?,?,?,?)',
                        (call.id, session, turn, call.name, fingerprint, effect, 'running', self.clock()))

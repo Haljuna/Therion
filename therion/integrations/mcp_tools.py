@@ -66,7 +66,8 @@ def register_mcp_tools(registry,host):
                 text=str(error)
                 if text.startswith(PRE_CALL):
                     return ToolResult('unavailable',message=server['id']+' indisponível; nada foi feito. '+text[len(PRE_CALL):],side_effect_state='none')
-                return ToolResult('uncertain',message='Não confirmei a ação no '+server['id']+'. Confira antes de repetir.',side_effect_state='uncertain')
+                detail=text.split('informou falha: ',1)[1].rsplit('; resultado',1)[0] if 'informou falha: ' in text else ''
+                return ToolResult('uncertain',message='Não confirmei a ação no '+server['id']+(' ('+detail+')' if detail else '')+'. Confira antes de repetir.',side_effect_state='uncertain')
             async def read(arguments,token):
                 data=await cooperative_call(worker.call,'call',{'name':spec['name'],'arguments':arguments},token,token=token)
                 token.check()

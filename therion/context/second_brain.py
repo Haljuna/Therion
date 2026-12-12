@@ -223,6 +223,12 @@ class SecondBrainReader:
         quoted = len(cleaned) > 1 and (cleaned[0], cleaned[-1]) in {('"','"'), ("'","'"), ('“','”')}
         if quoted:
             cleaned = cleaned[1:-1]
+        else:
+            # 12/12 ao vivo: o modelo buscava "ROAS de empate cofre" e o "cofre" trazia notas sobre o próprio cofre.
+            # O lugar da busca não é assunto; sozinho ("cofre") continua valendo.
+            topic = re.sub(r'\s+', ' ', re.sub(r'\b(?:(?:n|d)[oa]s?\s+)?(?:cofre|segundo\s+c[eé]rebro)\b', ' ', cleaned, flags=re.I)).strip(' ,.?!')
+            if topic:
+                cleaned = term = topic
         normalize_accents=normalize_accents and not quoted
         def fold(value):
             return ''.join(char for char in unicodedata.normalize('NFD',value) if not unicodedata.combining(char)) if normalize_accents else value

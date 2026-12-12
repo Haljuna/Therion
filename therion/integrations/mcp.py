@@ -187,7 +187,9 @@ class MCPSession:
             if actual is None or fingerprint(actual.get('inputSchema'))!=fingerprint(tool['inputSchema']):raise ValueError('Schema MCP mudou; revise novamente o cadastro.')
             sent=True
             result=self._request('tools/call',{'name':tool['name'],'arguments':args['arguments']})
-            if result.get('isError') is True:raise OSError('A ferramenta MCP informou falha; resultado não confirmado.')
+            if result.get('isError') is True:
+                detail=' '.join(item.get('text','') for item in result.get('content') or [] if isinstance(item,dict) and isinstance(item.get('text'),str)).strip()
+                raise OSError('A ferramenta MCP informou falha'+(': '+detail[:300] if detail else '')+'; resultado não confirmado.')
             if not isinstance(result.get('content'),list) or any(not isinstance(item,dict) or item.get('type')!='text' or not isinstance(item.get('text'),str) for item in result['content']):
                 raise ValueError('Somente conteúdo textual MCP é suportado nesta entrega.')
             if len(json.dumps(result.get('content'),ensure_ascii=False).encode('utf-8'))>15000:raise ValueError('Resposta MCP grande demais; refine a consulta ou use paginação da ferramenta cadastrada.')
