@@ -70,6 +70,22 @@ def test_nota_com_o_assunto_no_nome_e_lida_primeiro(vault):
     assert 'Portas lógicas' in prompt, prompt
 
 
+def test_fala_sem_frase_de_offset():
+    # 13/12 18h48: "A leitura foi parcial até o offset 3000 de 8833 caracteres, …" era falado.
+    from therion.voice.speech_phrasing import phrase_for_speech
+    spoken = phrase_for_speech('Bugs críticos bloqueiam a conclusão. A leitura foi parcial até o offset 3000 de 8833 '
+                               'caracteres, indicando que há conteúdo não consultado.\nFim.')
+    assert spoken == 'Bugs críticos bloqueiam a conclusão. Fim.', spoken
+
+
+def test_pedido_ao_modelo_proibe_falar_de_offset(vault):
+    from tests.test_correcoes_12_12_a import Reader
+    vault._agent_provider = Reader()
+    agent_send(vault, 'O que tem no cofre sobre a prova de Circuitos Lógicos?')
+    system = vault._agent_provider.calls[-1][0][0]['content']
+    assert 'offset' in system and 'caracteres' in system, system[-400:]
+
+
 def test_fala_mantem_caminho_do_windows_e_texto_comum():
     from therion.voice.speech_phrasing import phrase_for_speech
     assert phrase_for_speech('Salvei em C:\\dados\\nota.md.') == 'Salvei em C:\\dados\\nota.md.'
