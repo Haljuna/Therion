@@ -951,6 +951,13 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 command = 'liga o modo de jogo'
             elif re.fullmatch(r'(?:desliga|desligar|desativa|desativar|sai|sair)', answer):
                 command = 'sai do modo de jogo'
+        # 13/12 17h25: o registro chamava de "IA/conversa" as respostas a essas perguntas ("ligar", "às 9").
+        # Aqui a frase já foi reescrita e as pendências ainda valem; a janela lê isto ao gravar a conversa.
+        from therion.core.routes import fixed_route
+        try:
+            self.last_route = fixed_route(command, host=self)
+        except Exception:
+            self.last_route = None
         return command
 
     def _pendings(self):

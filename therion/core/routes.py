@@ -5,7 +5,8 @@ Só nomeia a rota (registro de conversa e banco de frases); quem responde contin
 from types import SimpleNamespace
 
 
-def fixed_route(phrase, projects=None):
+def fixed_route(phrase, projects=None, host=None):
+    """`host`: o orquestrador antes de responder, para contar as perguntas pendentes ("Quando eu te lembro?")."""
     from therion.agent.briefing import briefing_command
     from therion.integrations.task_query import task_query_request, task_state_request
     if briefing_command(phrase):
@@ -33,16 +34,16 @@ def fixed_route(phrase, projects=None):
     if state:
         return 'concluir tarefa' if state['state'] == 'completed' else 'reabrir tarefa'
     from therion.core.voice_reminders import reminder_request
-    if reminder_request(phrase, SimpleNamespace(desktop_timers=True)):
+    if reminder_request(phrase, host or SimpleNamespace(desktop_timers=True)):
         return 'lembrete'
     from therion.core.focus import focus_request
     if focus_request(phrase):
         return 'foco'
-    from therion.core.local_reports import game_mode_request, report_request, wake_off_request
+    from therion.core.local_reports import game_mode_fragment, game_mode_request, report_request, wake_off_request
     if wake_off_request(phrase):
         return 'wake_off'
     from therion.core.pc_cleanup import cleanup_request, cleanup_then_game
-    if game_mode_request(phrase) is not None or cleanup_then_game(phrase):
+    if game_mode_request(phrase) is not None or cleanup_then_game(phrase) or game_mode_fragment(phrase):
         return 'modo jogo'
     if cleanup_request(phrase):
         return 'limpar espaço'
