@@ -94,10 +94,16 @@ class VaultQuestionProvider:
         notes = ', '.join(f"{item['path']} [{item['id']}]" for item in self.found[:5])
         if self.delegate is None:
             return AgentDecision('final', f'Achei sobre {self.topic}: {notes}.')
-        rows = [dict(row) for row in messages]
+        # 13/12 ao vivo: com as chamadas anteriores no histórico e sem ferramentas, o modelo local escrevia
+        # outra chamada como texto (<tool_call>…) e isso era falado. Ele recebe só a pergunta e a leitura.
+        question = next((row['content'] for row in reversed(messages) if row.get('role') == 'user'), '')
+        rows = [dict(messages[0]), {'role': 'user', 'content':
+                f'{question}\n\nLeitura de {self.found[0]["id"]}:\n{json.dumps(observation, ensure_ascii=False)}'}]
         rows[0]['content'] += (f'\nO pedido é sobre o cofre. As notas com o assunto "{self.topic}" são: {notes}. '
-            'A primeira foi lida acima. Responda em até 5 frases curtas só com o que a leitura e os trechos mostram, '
+            'A primeira foi lida abaixo. Responda em até 5 frases curtas só com o que a leitura e os trechos mostram, '
             'citando os IDs reais. Se não bastar, diga quais notas tratam do assunto.')
         result = await self.delegate.decide(rows, [], budget, token, emit)
         self.usage = getattr(self.delegate, 'usage', {})
+        if result.kind != 'final' or '<tool_call>' in result.message:
+            return AgentDecision('final', f'Achei sobre {self.topic}: {notes}.')
         return result

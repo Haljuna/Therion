@@ -51,9 +51,10 @@ REFUSALS={'no_active_device':'Não aconteceu: o Spotify não está ativo em nenh
 
 
 RELATIVE_VOLUME=re.compile(r'(?:aumenta|abaixa|diminui|sobe|baixa)\s+(?:o\s+)?(?:volume|som)\b.*')
-TRANSFER=re.compile(r'\b(?:transfere|transferir|passa|muda|joga)\b.*\b(?:para|pro|pra)\b')
+# 13/12 ao vivo: o Whisper escreve "Transferar" e "Transfer"; o pedido escapava para o modelo, que inventou o resultado.
+TRANSFER=re.compile(r'\b(?:transf\w*|passa|muda|joga)\b.*\b(?:para|pro|pra)\b')
 # 12/12 ao vivo: "Transfere a música pro computador" pelo modelo virou "API indisponível". Aparelho por nome vai direto.
-TRANSFER_TO=re.compile(r'(?:transfere|transferir|passa|muda|joga)\s+(?:(?:a|o)\s+)?(?:musica|som|spotify)\s+(?:para|pro|pra)\s+(?:(?:o|a)\s+)?(.+)')
+TRANSFER_TO=re.compile(r'(?:transf\w*|passa|muda|joga)\s+(?:(?:a|o)\s+)?(?:musica|som|spotify)\s+(?:para|pro|pra)\s+(?:(?:o|a)\s+)?(.+)')
 DEVICE_KINDS={'computador':'Computer','pc':'Computer','notebook':'Computer','celular':'Smartphone','telefone':'Smartphone'}
 
 
@@ -67,9 +68,16 @@ def transfer_target(command):
 
 def pick_device(devices,target):
     from therion.context.language import control
+    from difflib import SequenceMatcher
     kind=DEVICE_KINDS.get(target)
-    return next((row for row in devices if (row.get('type')==kind if kind else
-                 target in control(row.get('name') or '') or control(row.get('name') or '') in target)),None)
+    if kind:return next((row for row in devices if row.get('type')==kind),None)
+    # 13/12 ao vivo: o Whisper escreve "Eco Show de Marcos" para "Echo Show de Marcus". Palavra parecida vale.
+    near=lambda a,b:a==b or SequenceMatcher(None,a,b).ratio()>=.75
+    inside=lambda some,every:all(any(near(word,other) for other in every) for word in some)
+    wanted=control(target).split()
+    fits=[(abs(len(name)-len(wanted)),index) for index,row in enumerate(devices)
+          for name in [control(row.get('name') or '').split()] if name and (inside(wanted,name) or inside(name,wanted))]
+    return devices[min(fits)[1]] if fits else None
 
 
 def mcp_topic_tools(command,names):

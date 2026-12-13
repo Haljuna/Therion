@@ -917,6 +917,7 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 return self._stale_confirmation()
             try:
                 self._workflow_cancel_event=cancelled if cancelled is not None else threading.Event()
+                command = self._prepare_command(command)
                 navigation=self._mail_navigation(command,cancelled,presentation)
                 if navigation is not None:return self._remember_navigation(command,navigation)
                 agent_result = self._dispatch_agent(command, cancelled)
@@ -933,7 +934,24 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
             finally:
                 self._spend_pendings(before)
 
-    _PENDINGS = ('_reminder_pending', '_reminder_snooze', '_focus_offer', '_pc_cleanup_offer', '_memory_kind_offer')
+    _PENDINGS = ('_reminder_pending', '_reminder_snooze', '_focus_offer', '_pc_cleanup_offer', '_memory_kind_offer', '_game_mode_offer')
+
+    def _prepare_command(self, command):
+        """Igual nas duas entradas (desktop e process_command): frase repetida e respostas a perguntas locais."""
+        # 13/12 ao vivo: só process_command fazia isto, e o desktop entra por process_session_command.
+        from therion.context.language import collapse_repeat
+        command = collapse_repeat(command)
+        offer = getattr(self, '_memory_kind_offer', None)
+        if offer is not None and time.monotonic() < offer[0] and self._confirmation_id is None:
+            from therion.memory.commands import memory_kind_answer
+            command = memory_kind_answer(command, offer[1]) or command
+        if getattr(self, '_game_mode_offer', None) is not None:   # "Ligar ou desligar o modo de jogo?"
+            answer = language_control(command)
+            if re.fullmatch(r'(?:liga|ligar|ativa|ativar|entra|entrar)', answer):
+                command = 'liga o modo de jogo'
+            elif re.fullmatch(r'(?:desliga|desligar|desativa|desativar|sai|sair)', answer):
+                command = 'sai do modo de jogo'
+        return command
 
     def _pendings(self):
         return [getattr(self, name, None) for name in self._PENDINGS]
@@ -2278,12 +2296,7 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
         with self._operation_lock:
             before = self._pendings()
             try:
-                from therion.context.language import collapse_repeat
-                command = collapse_repeat(command)
-                offer = getattr(self, '_memory_kind_offer', None)
-                if offer is not None and time.monotonic() < offer[0] and self._confirmation_id is None:
-                    from therion.memory.commands import memory_kind_answer
-                    command = memory_kind_answer(command, offer[1]) or command
+                command = self._prepare_command(command)
                 navigation=self._mail_navigation(command)
                 if navigation is not None:return self._remember_navigation(command,navigation)
                 self._sync_knowledge_access()
@@ -2518,6 +2531,8 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
             fragment = ('Pois não?' if language_control(command) in {'therion', 'terion', 'eterion'}
                         else 'Ligar ou desligar o modo de jogo?' if game_mode_fragment(command) else None)
             if fragment is not None:
+                if fragment != 'Pois não?':
+                    self._game_mode_offer = object()   # a próxima frase ("ligar") responde a pergunta
                 result = OrchestrationResult(status='clarification', message=fragment)
                 self._complete_task()
                 self._finalize_session_result(result)
