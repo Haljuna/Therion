@@ -26,9 +26,10 @@ def phrase_for_speech(text):
     text = re.sub(r'(?im)^[ \t>]*\*{0,2}fontes?\*{0,2}:.*$', '', text)
     text = re.sub(r'\s*\((?:nota|note):\d+\)|\s*\[note:\d+\]', '', text)
     # 13/12 17h25: lia "note:16" solto (ou em negrito), o caminho das notas e "offset=3000".
-    text = re.sub(r'[ \t]*\*{0,2}\bnote:\d+\b\*{0,2}:?', '', text)
+    text = re.sub(r'(?:[ \t]+(?:de|da|do|em|na))?[ \t]*\*{0,2}\bnote:\d+\b\*{0,2}:?', '', text)
     text = re.sub(r'\s*\(?\boffset=\d+\)?', '', text)
-    text = re.sub(r'(?<![\w\\:])\d{2} - [^\n/\\]+/(?:[^\n/\\]+/)*([^\n/\\]+?)\.md\b', r'\1', text)
+    # Sem vírgula nem ponto e vírgula: numa lista "a/b.md, c/d.md" cada nota vira o seu nome.
+    text = re.sub(r'(?<![\w\\:])\d{2} - [^\n/\\,;]+/(?:[^\n/\\,;]+/)*([^\n/\\,;]+?)\.md\b', r'\1', text)
     text = re.sub(r'\s*\bID:\s*[A-Za-z0-9]{16,}\.?|\b[0-9a-f]{32,}\b', '', text)
     parts=[];start=0
     for match in _LITERAL.finditer(text):

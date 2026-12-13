@@ -44,6 +44,32 @@ def test_fala_sem_ids_caminhos_nem_offset():
     assert 'Trabalhos e Avalições' in spoken and 'Roadmap' in spoken and 'A nota trata de testes' in spoken, spoken
 
 
+def test_fala_de_lista_de_notas_separada_por_virgula():
+    # 13/12 18h20: o caminho atravessava as vírgulas e só o último nome era falado.
+    from therion.voice.speech_phrasing import phrase_for_speech
+    spoken = phrase_for_speech('Achei sobre prova de circuitos lógicos: 10 - Projetos/Therion/Testes pendentes.md [note:6], '
+                               '02 - Faculdade/Trabalhos e Avalições.md [note:7], '
+                               '02 - Faculdade/Disciplinas/2026.2/Circuitos Lógicos.md [note:10].')
+    assert spoken == 'Achei sobre prova de circuitos lógicos: Testes pendentes, Trabalhos e Avalições, Circuitos Lógicos.', spoken
+    assert phrase_for_speech('A leitura parcial de note:21 mostra que falta.') == 'A leitura parcial mostra que falta.'
+
+
+def test_nota_com_o_assunto_no_nome_e_lida_primeiro(vault):
+    root = Path(vault.second_brain.vault_root)
+    (root / '10 - Projetos').mkdir()
+    (root / '10 - Projetos' / 'Testes pendentes.md').write_text(
+        '# Testes\n' + 'O que tem no cofre sobre a prova de Circuitos Lógicos? prova circuitos lógicos.\n' * 20, encoding='utf-8')
+    class Reader:
+        calls = []
+        async def decide(self, rows, schemas, budget, *args):
+            self.calls.append(rows)
+            return AgentDecision('final', 'A prova 1 cobre portas lógicas.')
+    vault._agent_provider = Reader()
+    agent_send(vault, 'O que tem no cofre sobre a prova de Circuitos Lógicos?')
+    prompt = vault._agent_provider.calls[-1][1]['content']
+    assert 'Portas lógicas' in prompt, prompt
+
+
 def test_fala_mantem_caminho_do_windows_e_texto_comum():
     from therion.voice.speech_phrasing import phrase_for_speech
     assert phrase_for_speech('Salvei em C:\\dados\\nota.md.') == 'Salvei em C:\\dados\\nota.md.'
