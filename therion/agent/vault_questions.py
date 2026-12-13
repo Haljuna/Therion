@@ -52,8 +52,12 @@ def relevant(items, topic):
     """Só trechos com todas as palavras do assunto (no caminho ou no trecho)."""
     # shortcut: confere só caminho + trecho, não a nota inteira; se perder nota boa, ler o texto completo.
     words = [word for word in re.split(r'[^\w-]+', _fold(topic)) if len(word) > 1 and word not in STOP]
-    return [item for item in items
-            if all(word in _fold(str(item.get('path', '')) + ' ' + str(item.get('snippet', ''))) for word in words)]
+    found = [item for item in items
+             if all(word in _fold(str(item.get('path', '')) + ' ' + str(item.get('snippet', ''))) for word in words)]
+    # 13/12 18h17: "Testes pendentes" (que cita as perguntas) vinha antes da nota "DEC-002 - …" e era a lida.
+    # Nota com o assunto no nome vai primeiro; o resto mantém a ordem da busca.
+    name = lambda item: _fold(re.split(r'[\\/]', str(item.get('path', '')))[-1])
+    return sorted(found, key=lambda item: -sum(word in name(item) for word in words))
 
 
 ABSENCE = re.compile(r'\b(?:nao h[aá]|nao encontr\w*|nao foi encontrad\w*|nenhum\w*|nao exist\w*|nao (?:tem|possui|cont[eé]m))\b'
