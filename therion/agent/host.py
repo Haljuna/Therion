@@ -32,6 +32,7 @@ class AgentSupport:
         self._agent_temporary = False
         self._agent_turn_sources = {}
         self._agent_waiting_for_answer=False
+        self._agent_offer_turn=None
         self._agent_legacy_pending={}
         self._agent_turn_token=None
         self._gmail_read_offer=None
@@ -383,6 +384,12 @@ class AgentSupport:
                     self._agent_waiting_for_answer=self._gmail_draft_request is not None
                     return OrchestrationResult(status='clarification',message=draft_turn['question'])
                 direct_draft=draft_turn['draft']
+        # 12/12: "Não" logo após uma pergunta do agente é recusa; sem o modelo ("Entendo que sua recusa está correta").
+        if (control(command) in {'nao','nao obrigado','agora nao','nao precisa'} and not self._confirmation_id
+                and self.memory.turns and self.memory.turns[-1].turn_id==self._agent_offer_turn):
+            self._agent_offer_turn=None;self._agent_waiting_for_answer=False
+            self.memory.add_turn('user',command);self.memory.add_turn('therion','Tudo bem.')
+            return OrchestrationResult(status='success',message='Tudo bem.')
         # Propostas/controles existentes conservam a autoridade de seus fluxos.
         memory_control=memory_request(command)
         if (self._confirmation_id or (memory_control and memory_control['operation'] in {'pause','revoke_write','revoke_access'}) or review_request(command)
@@ -687,6 +694,7 @@ class AgentSupport:
         if not pending:self.memory.add_turn('user', syntax.command)
         self.memory.add_turn('therion', result.message)
         self._agent_waiting_for_answer=result.status=='awaiting_clarification'
+        self._agent_offer_turn=self.memory.turns[-1].turn_id if '?' in (result.message or '') else None
         sources=history_sources+[source for _,observation in result.results if observation.status=='success' for source in observation.evidence]
         sources.append({'id':'legacy:access','source':'política local','version':self._history_access_key()})
         sources=current_evidence(sources)

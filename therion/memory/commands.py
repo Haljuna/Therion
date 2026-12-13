@@ -41,6 +41,10 @@ def memory_request(command):
         return {'operation': 'discard' if match[1] in {'descarte', 'descartar'} else 'show', 'selector': match[2]}
     if text in {'salve', 'salve isso', 'salve esse candidato', 'salvar candidato', 'grave esse candidato'}:
         return {'operation': 'save'}
+    # 12/12: resposta a "memória ou calendário?"; "na memória" explícito vale mesmo com data no texto.
+    explicit = re.fullmatch(r'\s*(?:guarde|guarda|salve|salva) na mem[oó]ria\s*:\s*(.+)', command.strip().rstrip('.!?'), re.I | re.S)
+    if explicit:
+        return {'operation': 'add', 'text': explicit[1].strip()}
     # "Anota que…" / "anota essa ideia…" entra no mesmo fluxo supervisionado de "lembre que…".
     note = re.fullmatch(r'\s*(?:(?:therion|terion|eterion)[, ]+)?(?:por favor[, ]+)?(?:anota|anote|anotar)\s+(?:a[ií]\s+)?'
                         r'(?:que\s+(.+)|(?:essa|esta|uma|a)\s+(ideia\b.*))', command.strip().rstrip('.!?'), re.I | re.S)
@@ -66,4 +70,16 @@ def memory_request(command):
         return {'operation': 'clarify'}
     if re.match(r'^(?:esqueca|apague|exclua) (?:essa |a |uma )?(?:memoria|lembranca|rascunho)\b', text):
         return {'operation': 'forget'}
+    return None
+
+
+def memory_kind_answer(answer, note):
+    """Resposta a "memória ou calendário?" vira o pedido completo; None se não respondeu."""
+    text = control(answer)
+    body = re.sub(r'^\s*(?:(?:therion|terion|eterion)[, ]+)?(?:por favor[, ]+)?(?:anota|anote|anotar|lembre|lembra|guarde|guarda|memorize)'
+                  r'\s+(?:a[ií]\s+)?(?:que\s+)?', '', note.strip().rstrip('.!?'), flags=re.I)
+    if re.search(r'\b(?:calendario|agenda|lembrete)\b', text):
+        return 'Me lembra ' + body
+    if re.search(r'\bmemoria\b', text):
+        return 'Guarde na memória: ' + body
     return None
