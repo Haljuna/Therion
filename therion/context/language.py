@@ -14,6 +14,16 @@ def control(text):
     return text
 
 
+def collapse_repeat(text):
+    """12/12: o transcritor às vezes junta a frase duas vezes ("Retoma o Spotify Retoma o Spotify")."""
+    words = text.split()
+    half = len(words) // 2
+    first, second = ' '.join(words[:half]), ' '.join(words[half:])
+    if len(words) % 2 == 0 and len(second) >= 8 and control(first.rstrip(',')) == control(second):
+        return second
+    return text
+
+
 def query_control(text):
     text = control(text)
     # Lista fechada de erros de palavras de controle, somente em consultas.

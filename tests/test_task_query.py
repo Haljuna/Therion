@@ -23,7 +23,7 @@ def test_reading_requests_are_recognized(phrase):
     'crie uma tarefa de comprar pão', 'marque a tarefa como concluída', 'apague a tarefa pendente',
     'adicione uma tarefa', 'qual é o compromisso?', 'boa noite', 'a tarefa',
     # Já tratados pelo fluxo de tarefas da sessão ou de workflows:
-    'liste tarefas pendentes', 'quais são minhas tarefas', 'minha agenda de hoje e minhas tarefas',
+    'liste tarefas pendentes', 'quais são as tarefas da sessão', 'minha agenda de hoje e minhas tarefas',
 ])
 def test_writes_and_other_subjects_are_not_captured(phrase):
     assert not task_query_request(phrase)

@@ -56,13 +56,15 @@ def test_named_reference_cannot_guess_or_bypass_scope_and_expiry(assistant,chang
     ('procura circuitos lógicos para mim','circuitos lógicos'),
     ('procure por álgebra linear','álgebra linear'),
     ('busque informações sobre matrizes','matrizes'),
+    ('pesquisa álgebra linear no segundo cérebro','álgebra linear'),
+    ('pesquise receita de bolo no cofre','receita de bolo'),
 ])
 def test_simple_local_search_does_not_need_model_classification(text,target):
     intent=IntentRecognizer().parse(text)
     assert intent.action=='buscar segundo cérebro' and intent.target==target
 
 
-@pytest.mark.parametrize('command',['procure na internet circuitos lógicos','busca em sites'])
+@pytest.mark.parametrize('command',['procure na internet circuitos lógicos','busca em sites','pesquisa circuitos lógicos'])
 def test_explicit_internet_request_does_not_become_local_search(command):
     assert IntentRecognizer().parse(command) is None
 

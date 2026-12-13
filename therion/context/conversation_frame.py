@@ -33,7 +33,8 @@ _LEAD = r'(?:(?:e|e ai|ok|ta|entao|agora)[, ]+)?'   # 24/11: "E que dia é hoje?
 
 def current_date_request(command):
     return re.fullmatch(_LEAD + r'(?:que dia (?:e|que e) hoje|hoje e que dia|(?:em )?que dia (?:a gente esta|estamos|nos estamos)|'
-        r'qual (?:e )?(?:o )?dia(?: de hoje)?|qual (?:e )?a data(?: de hoje)?|que data e hoje)',control(command)) is not None
+        r'qual (?:e )?(?:o )?dia(?: de hoje)?|qual (?:e )?a data(?: de hoje)?|que data e hoje|'
+        r'e (?:o dia|a data)(?: de hoje)?)',control(command)) is not None   # 12/12: "E o dia" depois de "que horas?"
 
 
 def app_status_request(command):

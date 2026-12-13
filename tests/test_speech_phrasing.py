@@ -48,3 +48,14 @@ def test_long_sentence_prefers_clause_boundary_without_losing_text():
     parts=chunk_speech(text)
     assert parts[0]==first
     assert ''.join(parts)==text
+
+
+def test_nao_le_hash_fonte_nem_id():
+    # 12/12 ao vivo: a voz leu o hash da "versão" da nota e o ID da playlist.
+    text = ('O usuário mantém o controle.\n\nFonte: *90 - Sistema da IA/Agentes/Therion.md* '
+            '(versão: 633cde3316d38be9945dcd892fefd6d69cdf8cca3211008a719bdc766f73093c)*.')
+    spoken = phrase_for_speech(text)
+    assert 'Fonte' not in spoken and '633cde' not in spoken and 'controle' in spoken
+    spoken = phrase_for_speech('Playlist "Teste" criada com sucesso. ID: 6mNt7dWTAlp5zmJWsFqWpG. Está privada.')
+    assert '6mNt7' not in spoken and 'ID' not in spoken and 'privada' in spoken
+    assert '(nota:4)' not in phrase_for_speech('Segundo o Protocolo (nota:4), a IA explica.')

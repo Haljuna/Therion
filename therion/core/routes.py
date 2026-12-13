@@ -54,4 +54,9 @@ def fixed_route(phrase, projects=None):
         return 'último e-mail' if mail[0] == 'peek' else 'e-mail'
     if repeat_request(phrase):
         return 'repetir'
+    from therion.context.conversation_frame import current_date_request, current_time_request
+    if current_time_request(phrase):
+        return 'relógio'
+    if current_date_request(phrase):
+        return 'data'
     return None

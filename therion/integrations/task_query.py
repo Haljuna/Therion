@@ -25,8 +25,13 @@ def task_query_request(command):
     from therion.memory.session_tasks import task_request
     text = control(command)
     words = text.split()
+    session = task_request(command)
+    # 12/12 ao vivo: "quais são minhas tarefas?" virava a lista da sessão (vazia) e o modelo negava as tarefas salvas.
+    # A pergunta (sem dizer "sessão") usa a mesma fonte do panorama; "liste tarefas" continua com a sessão.
+    if session is not None and session.get('operation') == 'list' and text.startswith('quais') and 'sessao' not in text:
+        session = None
     if (not words or len(words) > 10 or not _TASK.search(text) or _WRITE.search(text)
-            or _OTHER_SUBJECT.search(text) or task_request(command) is not None):
+            or _OTHER_SUBJECT.search(text) or session is not None):
         return False
     return bool(_READ_CUE.search(text))
 

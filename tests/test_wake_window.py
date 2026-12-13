@@ -785,6 +785,19 @@ def test_game_mode_ends_the_conversation_after_the_answer_but_keeps_the_name(app
     close(app, window)
 
 
+def test_in_game_mode_every_answer_ends_the_conversation(app, tmp_path, monkeypatch):
+    # 12/12 ao vivo: depois de "Que horas?" no modo de jogo, "e o dia" sem o nome (12 s depois) ainda foi aceito.
+    window, pipeline = make_window(tmp_path, monkeypatch)
+    window._game_forced = True
+    window._on_wake(np.ones(800, np.float32), .8)
+    window._on_voice_transcribed(pipeline.generation, 'Que horas são?')
+    window._apply_command_result(OrchestrationResult(status='success', message='Agora são 18:21.'))
+    window._set_processing(False)
+    window._conversation_playback_finished()
+    assert not window._conversation_mode and window._wake_state() == 'on'
+    close(app, window)
+
+
 def test_speaking_threshold_is_validated_and_reaches_the_listener(app, tmp_path, monkeypatch):
     assert _validate_config({})['wake']['speaking_threshold'] == 0.6
     assert _validate_config({'wake': {'speaking_threshold': 0.5}})['wake']['speaking_threshold'] == 0.5

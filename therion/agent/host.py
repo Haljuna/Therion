@@ -32,6 +32,7 @@ class AgentSupport:
         self._agent_temporary = False
         self._agent_turn_sources = {}
         self._agent_waiting_for_answer=False
+        self._agent_offer_turn=None
         self._agent_legacy_pending={}
         self._agent_turn_token=None
         self._gmail_read_offer=None
@@ -383,6 +384,12 @@ class AgentSupport:
                     self._agent_waiting_for_answer=self._gmail_draft_request is not None
                     return OrchestrationResult(status='clarification',message=draft_turn['question'])
                 direct_draft=draft_turn['draft']
+        # 12/12: "Não" logo após uma pergunta do agente é recusa; sem o modelo ("Entendo que sua recusa está correta").
+        if (control(command) in {'nao','nao obrigado','agora nao','nao precisa'} and not self._confirmation_id
+                and self.memory.turns and self.memory.turns[-1].turn_id==self._agent_offer_turn):
+            self._agent_offer_turn=None;self._agent_waiting_for_answer=False
+            self.memory.add_turn('user',command);self.memory.add_turn('therion','Tudo bem.')
+            return OrchestrationResult(status='success',message='Tudo bem.')
         # Propostas/controles existentes conservam a autoridade de seus fluxos.
         memory_control=memory_request(command)
         if (self._confirmation_id or (memory_control and memory_control['operation'] in {'pause','revoke_write','revoke_access'}) or review_request(command)
@@ -399,8 +406,10 @@ class AgentSupport:
             return OrchestrationResult(status='clarification', message='Escopo inválido: ' + syntax.reason)
         from therion.context.conversation_frame import personal_request, capabilities_request, current_date_request, current_time_request, app_status_request,app_close_request,app_result_request,repeat_request
         from therion.core.screenshot import screenshot_request
-        from therion.core.local_reports import report_request, wake_off_request
+        from therion.core.local_reports import report_request, wake_off_request, game_mode_fragment
         from therion.core.pc_cleanup import wanted as cleanup_wanted
+        if game_mode_fragment(syntax.command) or control(syntax.command) in {'therion','terion','eterion'}:
+            return None   # 12/12: respostas locais curtas ("Pois não?", "Ligar ou desligar o modo de jogo?")
         from therion.core.voice_reminders import reminder_request
         from therion.core.focus import wanted as focus_wanted
         status_followup=self._catalog_status_followup(syntax.command)
@@ -462,6 +471,11 @@ class AgentSupport:
         direct_app=self._agent_provider is None and legacy_intent is not None and legacy_intent.action=='abrir aplicativo'
         direct_calendar=self._agent_provider is None and legacy_intent is not None and legacy_intent.action=='criar evento calendário'
         direct_search=self._agent_provider is None and not grounded_kind and legacy_intent is not None and legacy_intent.action=='buscar segundo cérebro'
+        from .vault_questions import vault_question,VaultQuestionProvider
+        last_subject=getattr(self,'_vault_subject',None)
+        vault_topic=None if (grounded_kind or direct_draft or direct_gmail or direct_search) else vault_question(
+            syntax.command,previous=last_subject[1] if last_subject and time.monotonic()<last_subject[0] else None)
+        self._vault_subject=(time.monotonic()+120,vault_topic) if vault_topic else None
         from therion.integrations.task_query import task_state_request
         # O modelo negava tarefas existentes sem consultar; aqui a fonte decide e a confirmação continua.
         direct_task=task_state_request(syntax.command) if self._agent_provider is None and direct_draft is None else None
@@ -476,6 +490,10 @@ class AgentSupport:
                     online=getattr(core_provider,'online',False))
                  if core_provider is not None and direct_gmail[0]=='summary' else None))
             provider=RecentMailProvider(direct_gmail,summarizer=summarizer,selected=gmail_followup)
+        elif vault_topic:
+            provider=VaultQuestionProvider(self._agent_provider or (OllamaAgentProvider(core_provider.ENDPOINT,core_provider.model,
+                protocol=config.get('protocol','json'),think=False,online=getattr(core_provider,'online',False))
+                if core_provider is not None else None),vault_topic)
         elif direct_app or direct_calendar:
             from .direct import ExplicitAppProvider
             provider=ExplicitAppProvider(syntax.command)
@@ -564,9 +582,10 @@ class AgentSupport:
         web_topic_followup=(self._agent_waiting_for_answer
             and conversation_control(syntax.command).startswith('sobre ')
             and 'pesquis' in conversation_control(previous_reply))
-        topic_tools=set() if (direct_app or direct_calendar or direct_search or direct_draft or direct_gmail or grounded_kind or web_topic_followup) else mcp_topic_tools(syntax.command,registry.names())
+        topic_tools=set() if (direct_app or direct_calendar or direct_search or direct_draft or direct_gmail or grounded_kind or web_topic_followup or vault_topic) else mcp_topic_tools(syntax.command,registry.names())
         registry.enable_discovery({'prepare_existing_action'} if direct_app or direct_calendar else
                                   {'search_notes'} if direct_search else
+                                  {'search_notes','read_source'} if vault_topic else
                                   {'gmail_profile','gmail_prepare_draft'} if direct_draft else
                                   {'gmail_search','gmail_message_headers','gmail_thread'} if direct_gmail else
                                   {'search_notes','read_source'} if grounded_kind else
@@ -578,6 +597,12 @@ class AgentSupport:
         if music_args:
             from .direct import ExplicitMusicProvider
             provider=ExplicitMusicProvider(controls[0],music_args)
+        from therion.integrations.mcp_tools import transfer_target
+        transfers=[name for name in topic_tools if name.endswith('_transfer_playback')]
+        target=transfer_target(syntax.command) if self._agent_provider is None and len(transfers)==1 else None
+        if target:
+            from .direct import ExplicitTransferProvider
+            provider=ExplicitTransferProvider(transfers[0],target)
         pending = []
 
         async def existing_action(arguments, token):
@@ -685,6 +710,7 @@ class AgentSupport:
         if not pending:self.memory.add_turn('user', syntax.command)
         self.memory.add_turn('therion', result.message)
         self._agent_waiting_for_answer=result.status=='awaiting_clarification'
+        self._agent_offer_turn=self.memory.turns[-1].turn_id if '?' in (result.message or '') else None
         sources=history_sources+[source for _,observation in result.results if observation.status=='success' for source in observation.evidence]
         sources.append({'id':'legacy:access','source':'política local','version':self._history_access_key()})
         sources=current_evidence(sources)

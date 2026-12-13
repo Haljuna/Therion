@@ -52,6 +52,24 @@ REFUSALS={'no_active_device':'Não aconteceu: o Spotify não está ativo em nenh
 
 RELATIVE_VOLUME=re.compile(r'(?:aumenta|abaixa|diminui|sobe|baixa)\s+(?:o\s+)?(?:volume|som)\b.*')
 TRANSFER=re.compile(r'\b(?:transfere|transferir|passa|muda|joga)\b.*\b(?:para|pro|pra)\b')
+# 12/12 ao vivo: "Transfere a música pro computador" pelo modelo virou "API indisponível". Aparelho por nome vai direto.
+TRANSFER_TO=re.compile(r'(?:transfere|transferir|passa|muda|joga)\s+(?:(?:a|o)\s+)?(?:musica|som|spotify)\s+(?:para|pro|pra)\s+(?:(?:o|a)\s+)?(.+)')
+DEVICE_KINDS={'computador':'Computer','pc':'Computer','notebook':'Computer','celular':'Smartphone','telefone':'Smartphone'}
+
+
+def transfer_target(command):
+    """Nome do aparelho em "transfere a música para X"; None para pedido vago ("outro aparelho")."""
+    from therion.context.language import control
+    found=TRANSFER_TO.fullmatch(control(command).strip(' .!?'))
+    if not found or re.search(r'\boutro\b',found.group(1)):return None
+    return found.group(1)
+
+
+def pick_device(devices,target):
+    from therion.context.language import control
+    kind=DEVICE_KINDS.get(target)
+    return next((row for row in devices if (row.get('type')==kind if kind else
+                 target in control(row.get('name') or '') or control(row.get('name') or '') in target)),None)
 
 
 def mcp_topic_tools(command,names):

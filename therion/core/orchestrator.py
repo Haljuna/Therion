@@ -524,6 +524,7 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 message = ('Não apaguei nenhuma nota. Informe qual registro e a alteração desejada '
                            'para preparar uma proposta de descarte separada; exclusão não está habilitada nesta fase.')
             elif operation == 'ambiguous':
+                self._memory_kind_offer = (time.monotonic() + 120, command)   # a resposta ("na memória") reusa a frase
                 raise KnowledgeError('Você quer guardar uma informação na memória ou criar um lembrete no calendário?')
             else:
                 raise KnowledgeError('Qual informação você quer que eu lembre? Escreva o conteúdo explicitamente; não vou presumir um aprendizado da minha resposta.')
@@ -932,7 +933,7 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
             finally:
                 self._spend_pendings(before)
 
-    _PENDINGS = ('_reminder_pending', '_reminder_snooze', '_focus_offer', '_pc_cleanup_offer')
+    _PENDINGS = ('_reminder_pending', '_reminder_snooze', '_focus_offer', '_pc_cleanup_offer', '_memory_kind_offer')
 
     def _pendings(self):
         return [getattr(self, name, None) for name in self._PENDINGS]
@@ -2277,6 +2278,12 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
         with self._operation_lock:
             before = self._pendings()
             try:
+                from therion.context.language import collapse_repeat
+                command = collapse_repeat(command)
+                offer = getattr(self, '_memory_kind_offer', None)
+                if offer is not None and time.monotonic() < offer[0] and self._confirmation_id is None:
+                    from therion.memory.commands import memory_kind_answer
+                    command = memory_kind_answer(command, offer[1]) or command
                 navigation=self._mail_navigation(command)
                 if navigation is not None:return self._remember_navigation(command,navigation)
                 self._sync_knowledge_access()
@@ -2503,6 +2510,15 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 self._spend_pendings(before)   # só uma oferta pendente é dona do "sim"
                 result = OrchestrationResult(status='success', message=focused[0],
                     ui_action='focus' if focused[1] else None, ui_payload=focused[1])
+                self._complete_task()
+                self._finalize_session_result(result)
+                return result
+            from therion.core.local_reports import game_mode_fragment
+            # 12/12 ao vivo: "Therion?" sozinho ia para a IA; "do modo de jogo" (sem o "sair") religava o modo.
+            fragment = ('Pois não?' if language_control(command) in {'therion', 'terion', 'eterion'}
+                        else 'Ligar ou desligar o modo de jogo?' if game_mode_fragment(command) else None)
+            if fragment is not None:
+                result = OrchestrationResult(status='clarification', message=fragment)
                 self._complete_task()
                 self._finalize_session_result(result)
                 return result
