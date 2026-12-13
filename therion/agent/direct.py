@@ -106,9 +106,14 @@ class ExplicitSearchProvider:
             observation = json.loads(row['content'])
             if observation.get('status') != 'success':
                 return AgentDecision('final', observation.get('message') or 'Não consegui concluir a busca autorizada.')
+            from .vault_questions import relevant
             matches = observation.get('data') or []
             if not matches:
                 return AgentDecision('final', 'A busca retornou zero correspondências no escopo permitido. Isso não comprova ausência de informação nas notas.')
+            # 12/12 ao vivo: "receita de bolo de cenoura" listou 4 aulas que só tinham "receita".
+            matches = relevant(matches, self.query)
+            if not matches:
+                return AgentDecision('final', f'Não achei nada sobre {self.query} no cofre.')
             lines = [f"{index}. {item['path']} [{item['id']}]"
                      for index, item in enumerate(matches, 1)]
             return AgentDecision('final', 'Resultados da busca no Segundo Cérebro:\n\n' + '\n'.join(lines)

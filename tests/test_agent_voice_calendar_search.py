@@ -125,7 +125,7 @@ def test_technical_directories_are_pruned_before_descent(tmp_path,monkeypatch):
     import os
     (tmp_path/'Faculdade.md').write_text('Faculdade fictícia',encoding='utf-8')
     # tmp/.obsidian/.trash: em 04/11 o cofre tinha ~22 mil fixtures em tmp e a busca passava de 30 s.
-    for name in ('.venv','node_modules','.git','tmp','.obsidian','.trash'):
+    for name in ('.venv','node_modules','.git','tmp','.obsidian','.trash','.stversions'):
         directory = tmp_path/name
         directory.mkdir()
         (directory/'Faculdade.md').write_text('Dependência fictícia',encoding='utf-8')

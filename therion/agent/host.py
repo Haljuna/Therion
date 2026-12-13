@@ -471,6 +471,11 @@ class AgentSupport:
         direct_app=self._agent_provider is None and legacy_intent is not None and legacy_intent.action=='abrir aplicativo'
         direct_calendar=self._agent_provider is None and legacy_intent is not None and legacy_intent.action=='criar evento calendário'
         direct_search=self._agent_provider is None and not grounded_kind and legacy_intent is not None and legacy_intent.action=='buscar segundo cérebro'
+        from .vault_questions import vault_question,VaultQuestionProvider
+        last_subject=getattr(self,'_vault_subject',None)
+        vault_topic=None if (grounded_kind or direct_draft or direct_gmail or direct_search) else vault_question(
+            syntax.command,previous=last_subject[1] if last_subject and time.monotonic()<last_subject[0] else None)
+        self._vault_subject=(time.monotonic()+120,vault_topic) if vault_topic else None
         from therion.integrations.task_query import task_state_request
         # O modelo negava tarefas existentes sem consultar; aqui a fonte decide e a confirmação continua.
         direct_task=task_state_request(syntax.command) if self._agent_provider is None and direct_draft is None else None
@@ -485,6 +490,10 @@ class AgentSupport:
                     online=getattr(core_provider,'online',False))
                  if core_provider is not None and direct_gmail[0]=='summary' else None))
             provider=RecentMailProvider(direct_gmail,summarizer=summarizer,selected=gmail_followup)
+        elif vault_topic:
+            provider=VaultQuestionProvider(self._agent_provider or (OllamaAgentProvider(core_provider.ENDPOINT,core_provider.model,
+                protocol=config.get('protocol','json'),think=False,online=getattr(core_provider,'online',False))
+                if core_provider is not None else None),vault_topic)
         elif direct_app or direct_calendar:
             from .direct import ExplicitAppProvider
             provider=ExplicitAppProvider(syntax.command)
@@ -573,9 +582,10 @@ class AgentSupport:
         web_topic_followup=(self._agent_waiting_for_answer
             and conversation_control(syntax.command).startswith('sobre ')
             and 'pesquis' in conversation_control(previous_reply))
-        topic_tools=set() if (direct_app or direct_calendar or direct_search or direct_draft or direct_gmail or grounded_kind or web_topic_followup) else mcp_topic_tools(syntax.command,registry.names())
+        topic_tools=set() if (direct_app or direct_calendar or direct_search or direct_draft or direct_gmail or grounded_kind or web_topic_followup or vault_topic) else mcp_topic_tools(syntax.command,registry.names())
         registry.enable_discovery({'prepare_existing_action'} if direct_app or direct_calendar else
                                   {'search_notes'} if direct_search else
+                                  {'search_notes','read_source'} if vault_topic else
                                   {'gmail_profile','gmail_prepare_draft'} if direct_draft else
                                   {'gmail_search','gmail_message_headers','gmail_thread'} if direct_gmail else
                                   {'search_notes','read_source'} if grounded_kind else

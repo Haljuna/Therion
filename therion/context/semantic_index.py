@@ -19,7 +19,7 @@ MODEL = 'qwen3-embedding:0.6b'
 QUERY_PREFIX = 'Instruct: Dada uma pergunta, encontre a nota que responde\nQuery: '
 # Mesmas pastas que a busca por palavra ignora (second_brain.search_notes).
 SKIP_DIRS = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache', '.mypy_cache',
-             '.ruff_cache', 'tmp', '.obsidian', '.trash', '.opencode', '.agents', '.claude'}
+             '.ruff_cache', 'tmp', '.obsidian', '.trash', '.stversions', '.opencode', '.agents', '.claude'}
 MAX_NOTE_BYTES = 2_000_000
 # Mudou o jeito de fatiar? Suba o número: o índice inteiro é refeito no próximo refresh.
 CHUNK_VERSION = '2'

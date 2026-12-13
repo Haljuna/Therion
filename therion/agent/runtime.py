@@ -163,6 +163,9 @@ class AgentRuntime:
                         return finish('partial',"Não entendi bem. Se quiser saber as horas ou o dia, é só perguntar.")
                     if unsupported_claim(decision.message,results):
                         return finish('partial','Não há recibo verificado para confirmar a ação anunciada. Nenhum novo efeito foi executado por essa resposta.')
+                    from .vault_questions import vault_absence_claim
+                    if vault_absence_claim(decision.message,results):   # 12/12: "não há registros no cofre" sem buscar
+                        return finish('partial','Não busquei no cofre agora, então não afirmo que não há nada. Pode repetir o pedido?')
                     grounding=getattr(self.registry,'grounding',frozenset())
                     if grounding and not any(call.name in grounding for call,_ in results):
                         # 03/12 ao vivo: fila e aparelhos do Spotify inventados, sem nenhuma chamada.
@@ -207,6 +210,7 @@ class AgentRuntime:
                     # O runtime não converte prosa em prova de efeito externo.
                     if any(result.side_effect_state in {'pending', 'uncertain'} for _, result in results):
                         return finish('uncertain', 'Há uma operação pendente ou incerta. Não confirmei a conclusão. ' + decision.message)
+                    if decision.message.startswith('Não achei nada sobre '):sources={}   # 12/12: "não achei" não cita nota sem relação
                     footer='\n\nFontes consultadas:\n'+'\n'.join(identifier+' — '+str(source) for identifier,source in list(sources.items())[:10]) if sources else ''
                     # O rodapé é do runtime; um rodapé copiado pelo modelo (ao repetir a resposta) sai.
                     body=re.split(r'\n\n(?:> ?)?Fontes? consultadas?:',decision.message,maxsplit=1)[0] if footer or substantive else decision.message
