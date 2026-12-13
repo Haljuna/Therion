@@ -68,7 +68,9 @@ def host(tmp_path,monkeypatch):
                 schema=({'type':'object','properties':{'action':{'type':'string'},'volume_percent':{'type':'integer'},'track_ids':{'type':'array','items':{'type':'string'}},'device_id':{'type':'string'}},'required':['action'],'additionalProperties':False}
                     if tool['name']=='control_playback' else
                     {'type':'object','properties':{'query':{'type':'string'},'limit':{'type':'integer'}},'required':['query'],'additionalProperties':False}
-                    if tool['name']=='search_music' else object_schema())
+                    if tool['name']=='search_music' else
+                    {'type':'object','properties':{'device_id':{'type':'string'},'play':{'type':'boolean'}},'required':['device_id'],'additionalProperties':False}
+                    if tool['name']=='transfer_playback' else object_schema())
                 registry.register(ToolSpec(name,'fixture',schema,handler,effect='write' if tool['name']=='control_playback' else 'read',authorize=lambda args:True,verify=lambda args,result:True))
     monkeypatch.setattr('therion.integrations.mcp_tools.register_mcp_tools',fake_register)
     seen=[]

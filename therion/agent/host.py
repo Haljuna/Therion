@@ -587,6 +587,12 @@ class AgentSupport:
         if music_args:
             from .direct import ExplicitMusicProvider
             provider=ExplicitMusicProvider(controls[0],music_args)
+        from therion.integrations.mcp_tools import transfer_target
+        transfers=[name for name in topic_tools if name.endswith('_transfer_playback')]
+        target=transfer_target(syntax.command) if self._agent_provider is None and len(transfers)==1 else None
+        if target:
+            from .direct import ExplicitTransferProvider
+            provider=ExplicitTransferProvider(transfers[0],target)
         pending = []
 
         async def existing_action(arguments, token):

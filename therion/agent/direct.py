@@ -116,6 +116,46 @@ class ExplicitSearchProvider:
         raise AgentError('Não recebi o resultado da busca. Não repeti a operação.')
 
 
+class ExplicitTransferProvider:
+    """'Transfere a música para <aparelho>': lista os aparelhos, escolhe pelo nome e transfere, sem o modelo."""
+    model_free = True
+
+    def __init__(self, tool, target):
+        self.tool = tool
+        self.prefix = tool[:-len('transfer_playback')]
+        self.target = target
+        self.step = 'devices'
+        self.name = ''
+        self.usage = {}
+
+    async def decide(self, messages, tools, budget, token, emit):
+        from therion.integrations.mcp_tools import pick_device
+        token.check()
+        observation = next((json.loads(row['content']) for row in reversed(messages) if row.get('role') == 'tool'), None)
+        step, self.step = self.step, None
+        if step == 'devices':
+            self.step = 'pick'
+            return AgentDecision('tools', calls=(ToolCall(self.prefix + 'list_devices', {}),))
+        if observation is None:
+            raise AgentError('Não recebi resultado do Spotify. Não repeti a ação.')
+        if step == 'pick':
+            if observation.get('status') != 'success':
+                return AgentDecision('final', observation.get('message') or 'Não consegui listar os aparelhos do Spotify.')
+            devices = [row for row in ExplicitMusicProvider._payload(observation.get('data')).get('devices') or []
+                       if isinstance(row, dict) and row.get('id')]
+            device = pick_device(devices, self.target)
+            if device is None:
+                names = ', '.join(row.get('name') or '?' for row in devices)
+                return AgentDecision('final', f'Não achei {self.target} no Spotify. '
+                                     + (f'Aparelhos abertos: {names}.' if names else 'Abra o Spotify no aparelho e repita.'))
+            self.name = device.get('name') or self.target
+            self.step = 'done'
+            return AgentDecision('tools', calls=(ToolCall(self.tool, {'device_id': device['id'], 'play': True}),))
+        if observation.get('status') != 'success':
+            return AgentDecision('final', observation.get('message') or 'Não aconteceu.')
+        return AgentDecision('final', f'Passei a música para {self.name}.')
+
+
 class ExplicitMusicProvider:
     """Ordem simples de música (pausa, toca, toca <nome>, próxima, volume): ação direta, resposta de uma frase.
 

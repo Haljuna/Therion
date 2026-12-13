@@ -2278,6 +2278,8 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
         with self._operation_lock:
             before = self._pendings()
             try:
+                from therion.context.language import collapse_repeat
+                command = collapse_repeat(command)
                 offer = getattr(self, '_memory_kind_offer', None)
                 if offer is not None and time.monotonic() < offer[0] and self._confirmation_id is None:
                     from therion.memory.commands import memory_kind_answer
