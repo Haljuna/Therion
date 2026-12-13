@@ -104,6 +104,11 @@ class VaultQuestionProvider:
             'citando os IDs reais. Se não bastar, diga quais notas tratam do assunto.')
         result = await self.delegate.decide(rows, [], budget, token, emit)
         self.usage = getattr(self.delegate, 'usage', {})
-        if result.kind != 'final' or '<tool_call>' in result.message:
+        # 13/12 17h25: nota real maior que a leitura → "não contém…" seria recusado pela trava de leitura
+        # integral do runtime ("Não há leitura integral verificada…"). Melhor listar as notas achadas.
+        from .reading import reading_required
+        partial = (observation.get('data') or {}).get('partial') is not False
+        if (result.kind != 'final' or '<tool_call>' in result.message
+                or partial and reading_required(question, result.message)):
             return AgentDecision('final', f'Achei sobre {self.topic}: {notes}.')
         return result

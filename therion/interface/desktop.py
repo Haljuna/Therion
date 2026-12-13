@@ -2004,6 +2004,11 @@ class MainWindow(QMainWindow):
         intent = getattr(result, 'intent', None)
         route = getattr(intent, 'action', intent) if intent else None
         command = getattr(getattr(self, '_command_worker', None), '_command', None)
+        orchestrator = getattr(self, '_orchestrator', None)
+        if route is None:   # respostas a perguntas locais ("ligar", "às 9"): rota vista pelo orquestrador
+            route = getattr(orchestrator, 'last_route', None)
+        if getattr(orchestrator, 'last_route', None) is not None:
+            orchestrator.last_route = None   # vale só para este turno (confirmações não passam por _prepare_command)
         if route is None and isinstance(command, str):
             # Modo jogo, foco, lembretes e afins não trazem intenção; antes todos apareciam como "IA/conversa".
             from therion.core.routes import fixed_route
