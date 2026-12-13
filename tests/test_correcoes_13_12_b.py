@@ -86,6 +86,31 @@ def test_pedido_ao_modelo_proibe_falar_de_offset(vault):
     assert 'offset' in system and 'caracteres' in system, system[-400:]
 
 
+@pytest.mark.parametrize('phrase,text', [
+    ('Anota na memória que eu prefiro letras menores', 'eu prefiro letras menores'),
+    ('Guarda na memória que amanhã tenho prova', 'amanhã tenho prova'),
+    ('Anote na minha memória que eu gosto de café.', 'eu gosto de café'),
+])
+def test_anota_na_memoria(phrase, text):
+    # 13/12 19h13: "Anota na memória que…" ia para a IA (137 s) e não virava prévia.
+    from therion.memory.commands import memory_request
+    assert memory_request(phrase) == {'operation': 'add', 'text': text}
+
+
+def test_pode_salvar_logo_depois_da_previa(tmp_path):
+    # 13/12 17h26: "Pode salvar" depois da prévia ia para a IA: "Não há recibo verificado…".
+    from tests.test_gmail_explicit_queries import host
+    orch, _ = next(host.__wrapped__(tmp_path))
+    send = lambda text: orch.process_session_command(text, orch.session_id, orch.confirmation_id)
+    send('salve')
+    assert orch.last_route == 'memória'   # "salve" sozinho é memória
+    send('Pode salvar')
+    assert orch.last_route != 'memória'   # sem prévia recente, "pode salvar" não é da memória
+    assert 'Conteúdo: eu prefiro letras menores' in send('Lembre que eu prefiro letras menores').message
+    result = send('Pode salvar')
+    assert orch.last_route == 'memória' and 'recibo' not in result.message, result.message
+
+
 def test_fala_mantem_caminho_do_windows_e_texto_comum():
     from therion.voice.speech_phrasing import phrase_for_speech
     assert phrase_for_speech('Salvei em C:\\dados\\nota.md.') == 'Salvei em C:\\dados\\nota.md.'

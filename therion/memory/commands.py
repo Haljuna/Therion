@@ -45,6 +45,12 @@ def memory_request(command):
     explicit = re.fullmatch(r'\s*(?:guarde|guarda|salve|salva) na mem[oó]ria\s*:\s*(.+)', command.strip().rstrip('.!?'), re.I | re.S)
     if explicit:
         return {'operation': 'add', 'text': explicit[1].strip()}
+    # 13/12 19h13: "Anota na memória que…" ia para a IA. "Na memória" explícito vale mesmo com data.
+    explicit = re.fullmatch(r'\s*(?:(?:therion|terion|eterion)[, ]+)?(?:por favor[, ]+)?'
+                            r'(?:anota|anote|anotar|guarde|guarda|salve|salva|grave|grava)\s+na\s+(?:minha\s+)?mem[oó]ria\s+que\s+(.+)',
+                            command.strip().rstrip('.!?'), re.I | re.S)
+    if explicit:
+        return {'operation': 'add', 'text': explicit[1].strip()}
     # "Anota que…" / "anota essa ideia…" entra no mesmo fluxo supervisionado de "lembre que…".
     note = re.fullmatch(r'\s*(?:(?:therion|terion|eterion)[, ]+)?(?:por favor[, ]+)?(?:anota|anote|anotar)\s+(?:a[ií]\s+)?'
                         r'(?:que\s+(.+)|(?:essa|esta|uma|a)\s+(ideia\b.*))', command.strip().rstrip('.!?'), re.I | re.S)
