@@ -70,6 +70,47 @@ def test_nota_com_o_assunto_no_nome_e_lida_primeiro(vault):
     assert 'Portas lógicas' in prompt, prompt
 
 
+def test_fala_sem_frase_de_offset():
+    # 13/12 18h48: "A leitura foi parcial até o offset 3000 de 8833 caracteres, …" era falado.
+    from therion.voice.speech_phrasing import phrase_for_speech
+    spoken = phrase_for_speech('Bugs críticos bloqueiam a conclusão. A leitura foi parcial até o offset 3000 de 8833 '
+                               'caracteres, indicando que há conteúdo não consultado.\nFim.')
+    assert spoken == 'Bugs críticos bloqueiam a conclusão. Fim.', spoken
+
+
+def test_pedido_ao_modelo_proibe_falar_de_offset(vault):
+    from tests.test_correcoes_12_12_a import Reader
+    vault._agent_provider = Reader()
+    agent_send(vault, 'O que tem no cofre sobre a prova de Circuitos Lógicos?')
+    system = vault._agent_provider.calls[-1][0][0]['content']
+    assert 'offset' in system and 'caracteres' in system, system[-400:]
+
+
+@pytest.mark.parametrize('phrase,text', [
+    ('Anota na memória que eu prefiro letras menores', 'eu prefiro letras menores'),
+    ('Guarda na memória que amanhã tenho prova', 'amanhã tenho prova'),
+    ('Anote na minha memória que eu gosto de café.', 'eu gosto de café'),
+])
+def test_anota_na_memoria(phrase, text):
+    # 13/12 19h13: "Anota na memória que…" ia para a IA (137 s) e não virava prévia.
+    from therion.memory.commands import memory_request
+    assert memory_request(phrase) == {'operation': 'add', 'text': text}
+
+
+def test_pode_salvar_logo_depois_da_previa(tmp_path):
+    # 13/12 17h26: "Pode salvar" depois da prévia ia para a IA: "Não há recibo verificado…".
+    from tests.test_gmail_explicit_queries import host
+    orch, _ = next(host.__wrapped__(tmp_path))
+    send = lambda text: orch.process_session_command(text, orch.session_id, orch.confirmation_id)
+    send('salve')
+    assert orch.last_route == 'memória'   # "salve" sozinho é memória
+    send('Pode salvar')
+    assert orch.last_route != 'memória'   # sem prévia recente, "pode salvar" não é da memória
+    assert 'Conteúdo: eu prefiro letras menores' in send('Lembre que eu prefiro letras menores').message
+    result = send('Pode salvar')
+    assert orch.last_route == 'memória' and 'recibo' not in result.message, result.message
+
+
 def test_fala_mantem_caminho_do_windows_e_texto_comum():
     from therion.voice.speech_phrasing import phrase_for_speech
     assert phrase_for_speech('Salvei em C:\\dados\\nota.md.') == 'Salvei em C:\\dados\\nota.md.'

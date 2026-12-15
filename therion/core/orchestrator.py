@@ -951,6 +951,12 @@ class Orchestrator(WorkflowSupport, MemorySupport, PersonalContextSupport, Catal
                 command = 'liga o modo de jogo'
             elif re.fullmatch(r'(?:desliga|desligar|desativa|desativar|sai|sair)', answer):
                 command = 'sai do modo de jogo'
+        # 13/12 17h26: "Pode salvar" logo depois de uma prévia de memória ia para a IA ("Não há recibo…").
+        if (getattr(self, '_selected_memory_id', None) is not None and self._selected_memory_time is not None
+                and time.monotonic() - self._selected_memory_time <= 300
+                and re.fullmatch(r'(?:pode )?(?:salvar|salva|salve|gravar|grava|grave)(?: isso)?(?: sim)?|sim,? pode salvar',
+                                 language_control(command))):
+            command = 'salve'
         # 13/12 17h25: o registro chamava de "IA/conversa" as respostas a essas perguntas ("ligar", "às 9").
         # Aqui a frase já foi reescrita e as pendências ainda valem; a janela lê isto ao gravar a conversa.
         from therion.core.routes import fixed_route

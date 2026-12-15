@@ -105,7 +105,8 @@ class VaultQuestionProvider:
                 f'{question}\n\nLeitura de {self.found[0]["id"]}:\n{json.dumps(observation, ensure_ascii=False)}'}]
         rows[0]['content'] += (f'\nO pedido é sobre o cofre. As notas com o assunto "{self.topic}" são: {notes}. '
             'A primeira foi lida abaixo. Responda em até 5 frases curtas só com o que a leitura e os trechos mostram, '
-            'citando os IDs reais. Se não bastar, diga quais notas tratam do assunto.')
+            'citando os IDs reais. Se não bastar, diga quais notas tratam do assunto. '
+            'Não fale de offset, caracteres nem leitura parcial.')
         result = await self.delegate.decide(rows, [], budget, token, emit)
         self.usage = getattr(self.delegate, 'usage', {})
         # 13/12 17h25: nota real maior que a leitura → "não contém…" seria recusado pela trava de leitura
